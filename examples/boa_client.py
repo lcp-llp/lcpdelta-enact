@@ -74,6 +74,9 @@ Example below displays a basic callback method cleaning and preparing the push i
 
 It also demonstrates how to filter and display only the relevant rows based on the target date, period, and plant ID. 
 This can be easily extended to include additional filtering, transformation, or storage logic as needed.
+
+An accepted row is often pushed alongside two on table pushes, one adding the unwind volume to the opposite directions table 
+and one replacing the volume on the same table with any remaining volume there may be.
 """
 
 import asyncio
