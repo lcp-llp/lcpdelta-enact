@@ -158,6 +158,8 @@ class BoaDPSHelper(_SignalRConnection):
             "zeroPnUpdate": self._ignore_broadcast,
             "earliestDateInBuffer": self._ignore_broadcast,
             "nonBmStorUpdate": self._ignore_broadcast,
+            "periodChange": self._ignore_broadcast,
+            "replenishSubscriptions": self._ignore_broadcast,
         }
         for name, handler in handlers.items():
             if name not in self._handlers_registered_for_client:
