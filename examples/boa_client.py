@@ -1,42 +1,77 @@
-"""Listen for cleaned accepted and on-table GB BOA changes in one callback.
+"""
+This file provides an example callback method for listening to accepted and on-table GB BOA updates.
+The on_update method below is invoke for each boa push recieved, a user should change this to handle boa pushes as required for their use case.
 
-Requires live GB BOA public API entitlement and a compatible backend. One
-subscription covers a rolling 24 hours from the current settlement period.
+#######
+SET UP:
+#######
 
 Setup and run from the repository root (PowerShell):
-    python -m pip install -e ".[dev]"
     $env:LCPDELTA_ENACT_USERNAME = "<your username>"
     $env:LCPDELTA_ENACT_API_KEY = "<your public API key>"
     python examples/boa_client.py
 
-Credentials are read from environment variables, not a .env file. Keep real
-credentials out of this file and source control.
-
 For maintainers explicitly testing staging, set $env:ENACT_ENV = "dev" before
 running. Clients should normally leave ENACT_ENV unset.
 
+############
+SUBSCRIPTION:
+############
+
 The listener runs until Ctrl+C. It logs subscription/connection lifecycle events
-and warns if no engine heartbeat arrives for 30 seconds. Shutdown closes the
+and warns if no enact heartbeat arrives for 30 seconds. Shutdown closes the
 connection and waits for queued callbacks, subject to the helper's close timeout.
 
-To use the data in your own application, replace on_update() below. Each callback
-receives one BoaPush containing:
+This feed starts with future changes, without an initial snapshot. Reconnects
+restore future delivery; missed changes are not replayed. Source revisions can
+skip or reset and cannot be used to prove that every update was received.
+
+######
+Data:
+######
+
+One subscription covers a rolling 24 hours from the current settlement period.
+
+Each callback receives one BoaPush containing:
     date, period, revision: GB settlement date/period and source revision.
     accepted_bids, accepted_offers: complete changed rows to insert or replace.
     removed_accepted_bids, removed_accepted_offers: previous rows to remove.
     table_bids, table_offers: complete changed on-table rows to insert/replace.
     removed_table_bids, removed_table_offers: on-table rows to remove.
 
-Rows are cleaned public dictionaries. The table only displays selected fields; the rows
-also include deltaId for matching records. If maintaining state, apply removals
-before changed rows, keyed by date, period, accepted/on-table collection, side and deltaId. Keep the
-callback quick; hand slow storage or processing work off to another worker.
+Rows that may be relevant for ingestion include:
 
-This feed starts with future changes, without an initial snapshot. Reconnects
-restore future delivery; missed changes are not replayed. Source revisions can
-skip or reset and cannot be used to prove that every update was received.
+------------------------------------------------
+`deltaId` : This represents the unique id of the source row, its componenets include: {plantId}_{bodId}_{cadlFlag}_{soFlag}_{storFlag}_{terreFlag}_{offerPrice}_{bidPrice}.
+This can be used to uniquely identify and match source rows across updates.
 
-See docs/boa-push.md for the full contract and delivery semantics.
+`plantId`, `bodId`, `isBid`, `isAccepted` : Plant/BOD identifiers and Boolean side/status flags.
+
+`volume`, `bidPrice`, `offerPrice`, `cost` : price and volume identifiers.
+
+`soFlag`, `storFlag`, `cadlFlag` : Boolean BOA classification flags.
+
+`bidOnTableTypeEnum`, `fuelType` : Used if want to filter by fuel or turn on type.
+
+`additionalBsadData` : BSAD public `plantId`, `partyName`, `fuelType`, or null, gives extra information if available for BSADs.
+
+`acceptedTime` : Nullable source acceptance timestamp.
+------------------------------------------------
+
+If maintaining state, apply removals before changed rows, keyed by date, period, accepted/on-table collection and deltaId. 
+
+Keep the callback quick; hand slow storage or processing work off to another worker.
+
+See boa-api docs for further examples and explanation of the data structure.
+
+#######
+Example:
+#######
+
+Example below displays a basic callback method cleaning and preparing the push in a readable table.
+
+It also demonstrates how to filter and display only the relevant rows based on the target date, period, and plant ID. 
+This can be easily extended to include additional filtering, transformation, or storage logic as needed.
 """
 
 import asyncio
@@ -47,6 +82,11 @@ from datetime import datetime, timezone
 import pandas as pd
 
 from lcp_delta.enact import BoaDPSHelper, BoaPush
+
+# example for filter on period, or specific plant
+TARGET_DATE = datetime(2026, 12, 1).date()
+TARGET_PERIOD = 25
+TARGET_PLANT_ID = "T_SUTB-1" 
 
 
 def on_update(batch: BoaPush) -> None:
@@ -60,26 +100,25 @@ def on_update(batch: BoaPush) -> None:
     # Each collection contains changed rows only, not a complete snapshot.
     # If maintaining state, remove old deltaIds before inserting changed rows.
     table_rows = []
-    for collection, action, side, rows, price_key in (
-        ("ACCEPTED", "REMOVED", "BID", batch.removed_accepted_bids, "bidPrice"),
-        ("ACCEPTED", "REMOVED", "OFFER", batch.removed_accepted_offers, "offerPrice"),
-        ("ON TABLE", "REMOVED", "BID", batch.removed_table_bids, "bidPrice"),
-        ("ON TABLE", "REMOVED", "OFFER", batch.removed_table_offers, "offerPrice"),
-        ("ACCEPTED", "CHANGED", "BID", batch.accepted_bids, "bidPrice"),
-        ("ACCEPTED", "CHANGED", "OFFER", batch.accepted_offers, "offerPrice"),
-        ("ON TABLE", "CHANGED", "BID", batch.table_bids, "bidPrice"),
-        ("ON TABLE", "CHANGED", "OFFER", batch.table_offers, "offerPrice"),
+    for collection, rows in (
+        ("removed_accepted_bids", batch.removed_accepted_bids),
+        ("removed_accepted_offers", batch.removed_accepted_offers),
+        ("removed_table_bids", batch.removed_table_bids),
+        ("removed_table_offers", batch.removed_table_offers),
+        ("accepted_bids", batch.accepted_bids),
+        ("accepted_offers", batch.accepted_offers),
+        ("table_bids", batch.table_bids),
+        ("table_offers", batch.table_offers),
     ):
         for row in rows:
             values = (
-                len(table_rows) + 1,
                 collection,
-                action,
-                side,
+                row.get("deltaId"),
                 row.get("plantId"),
                 row.get("bodId"),
                 row.get("volume"),
-                row.get(price_key),
+                row.get("bidPrice"),
+                row.get("offerPrice"),
                 # Match the site's flagged filter: SO, STOR or CADL.
                 "Yes" if any(row.get(flag, False) for flag in ("soFlag", "storFlag", "cadlFlag")) else "No",
                 row.get("acceptedTime"),
@@ -88,7 +127,7 @@ def on_update(batch: BoaPush) -> None:
 
     table = pd.DataFrame(
         table_rows,
-        columns=["Row", "Collection", "Change", "Side", "Plant", "BOD", "Volume", "Price", "Flagged", "Accepted time"],
+        columns=["Collection", "Unique Id", "Plant Id", "Bod Id", "Volume", "Bid Price", "Offer Price", "Flagged", "Accepted Time"],
     )
     print(
         f"\nReceived at: {received_at} (local callback time)\n"
