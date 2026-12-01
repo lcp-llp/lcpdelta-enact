@@ -19,26 +19,21 @@ BOA_LEASE_DAYS = 14
 
 
 class BoaDPSHelper(_SignalRConnection):
-    """Receive cleaned accepted and on-table GB BOA changes on one SignalR connection.
+    """Receive live accepted and on-table bid/offer updates.
 
-    Requires the same live GB entitlement as the public BOA API. A callback
-    accepts one ``BoaPush`` and may be synchronous or asynchronous.
-    Callbacks run sequentially. A finite ``callback_queue_maxsize`` bounds
-    queued plus running callbacks and applies backpressure (0 is unbounded).
+    Provide a callback that accepts a BoaPush batch containing changed and removed rows.
+    The callback can be sync or async.
+    
+    Updates start when you subscribe. There is no initial snapshot. Updates missed
+    while disconnected are not replayed.
+
+    Subscriptions last for 14 days, the helper automatically renews the lease before it expires 
+    using the same connection and callback based on ``lease_refresh_interval_days``.
 
     The engine broadcasts a heartbeat every five seconds. A missing heartbeat
-    warns once after ``heartbeat_timeout_seconds`` (default 30); receipt after
-    a warning logs recovery once. This monitors engine-to-client delivery,
-    independently of the SignalR connection. Set the timeout to None to disable.
+    warns once after ``heartbeat_timeout_seconds`` and may suggest missed updates.
 
-    A fresh join creates or renews a 14-day account lease. The helper renews
-    after 13 days by default, using the same connection and callback. Set
-    ``lease_refresh_interval_days`` to None to disable automatic renewal.
-    Reconnecting restores the existing lease without extending its expiry.
-
-    Reconnect restores future updates only: there is no initial snapshot,
-    replay, revision deduplication, automatic HTTP fetch, or reload handling.
-    Close the helper or use its synchronous context manager on shutdown.
+    Call close() when finished, or use the helper as a context manager.
     """
 
     def __init__(
@@ -56,6 +51,19 @@ class BoaDPSHelper(_SignalRConnection):
         lease_refresh_interval_days: float | None = 13.0,
         logger: logging.Logger | None = None,
     ):
+        """
+        auto_connect: When true, create the SignalR connection immediately.
+                When false, construction performs no network work and the
+                connection starts on `connect()` or first subscribe.
+        reconnect: When true, automatically attempt to reconnect on disconnection.
+        reconnect_initial_delay_seconds: First wait before reconnecting.
+        reconnect_max_delay_seconds: Maximum reconnect backoff delay.
+        callback_queue_maxsize: Maximum number of callback items queued or
+                being processed across all shards. `0` means unbounded. A
+                finite value applies backpressure to SignalR receives once the
+                limit is reached, so choose a value comfortably above the
+                callback worker count and expected push bursts.
+        """
         if callback is not None and not callable(callback):
             raise TypeError("callback must be callable")
         if callback_queue_maxsize < 0:
