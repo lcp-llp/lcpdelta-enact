@@ -137,7 +137,6 @@ def on_update(batch: BoaPush) -> None:
                 row.get("volume"),
                 row.get("bidPrice"),
                 row.get("offerPrice"),
-                # Match the site's flagged filter: SO, STOR or CADL.
                 "Yes" if any(row.get(flag, False) for flag in ("soFlag", "storFlag", "cadlFlag")) else "No",
                 row.get("acceptedTime"),
             )
@@ -158,8 +157,8 @@ def on_update(batch: BoaPush) -> None:
 async def main() -> None:
     logging.basicConfig(level=logging.INFO)
 
-    username = "LCPInternalAccessPatrickCourts"
-    key = "LCPInternalAccessPatrickCourtsSheffield2025!"
+    username = os.getenv("LCPDELTA_ENACT_USERNAME")
+    key = os.getenv("LCPDELTA_ENACT_API_KEY")
     if not username or not key:
         raise RuntimeError("Set LCPDELTA_ENACT_USERNAME and LCPDELTA_ENACT_API_KEY before running this example")
 
