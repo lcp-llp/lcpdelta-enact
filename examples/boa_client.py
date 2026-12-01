@@ -88,6 +88,18 @@ TARGET_DATE = datetime(2026, 12, 1).date()
 TARGET_PERIOD = 25
 TARGET_PLANT_ID = "T_SUTB-1" 
 
+# to only show changes in accepted rows, set the table collections to Falses
+COLLECTIONS_TO_SHOW = {
+    "removed_accepted_bids": True,
+    "removed_accepted_offers": True,
+    "removed_table_bids": True,
+    "removed_table_offers": True,
+    "accepted_bids": True,
+    "accepted_offers": True,
+    "table_bids": True,
+    "table_offers": True,
+}
+
 
 def on_update(batch: BoaPush) -> None:
     """Display one batch for testing; replace this with your own raw-data handling.
@@ -96,21 +108,27 @@ def on_update(batch: BoaPush) -> None:
     public row dictionaries, ready for your own storage, alerts or processing.
     Keep callbacks quick; hand slow work off to another worker.
     """
+
     received_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+    # to filter by date and period, uncomment the lines below
+    # if batch.date != TARGET_DATE or batch.period != TARGET_PERIOD:
+    #     return
+    
+    
     # Each collection contains changed rows only, not a complete snapshot.
     # If maintaining state, remove old deltaIds before inserting changed rows.
     table_rows = []
-    for collection, rows in (
-        ("removed_accepted_bids", batch.removed_accepted_bids),
-        ("removed_accepted_offers", batch.removed_accepted_offers),
-        ("removed_table_bids", batch.removed_table_bids),
-        ("removed_table_offers", batch.removed_table_offers),
-        ("accepted_bids", batch.accepted_bids),
-        ("accepted_offers", batch.accepted_offers),
-        ("table_bids", batch.table_bids),
-        ("table_offers", batch.table_offers),
-    ):
-        for row in rows:
+
+    # if only want accepted rows, remove the table collections from the loop below
+    for collection, enabled in COLLECTIONS_TO_SHOW.items():
+        if not enabled:
+            continue
+
+        for row in getattr(batch, collection):
+            # to filter by plant ID, uncomment the lines below
+            # if row.get("plantId") != TARGET_PLANT_ID:
+            #     continue
             values = (
                 collection,
                 row.get("deltaId"),
@@ -140,8 +158,8 @@ def on_update(batch: BoaPush) -> None:
 async def main() -> None:
     logging.basicConfig(level=logging.INFO)
 
-    username = os.getenv("LCPDELTA_ENACT_USERNAME")
-    key = os.getenv("LCPDELTA_ENACT_API_KEY")
+    username = "LCPInternalAccessPatrickCourts"
+    key = "LCPInternalAccessPatrickCourtsSheffield2025!"
     if not username or not key:
         raise RuntimeError("Set LCPDELTA_ENACT_USERNAME and LCPDELTA_ENACT_API_KEY before running this example")
 
