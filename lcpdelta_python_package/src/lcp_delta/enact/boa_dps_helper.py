@@ -15,6 +15,7 @@ from lcp_delta.enact.services.boa_push_service import BoaPush
 
 
 BOA_PUSH_NAME = "boaDashboardUpdated"
+BOA_LEASE_DAYS = 14
 
 
 class BoaDPSHelper(_SignalRConnection):
@@ -29,6 +30,11 @@ class BoaDPSHelper(_SignalRConnection):
     warns once after ``heartbeat_timeout_seconds`` (default 30); receipt after
     a warning logs recovery once. This monitors engine-to-client delivery,
     independently of the SignalR connection. Set the timeout to None to disable.
+
+    A fresh join creates or renews a 14-day account lease. The helper renews
+    after 13 days by default, using the same connection and callback. Set
+    ``lease_refresh_interval_days`` to None to disable automatic renewal.
+    Reconnecting restores the existing lease without extending its expiry.
 
     Reconnect restores future updates only: there is no initial snapshot,
     replay, revision deduplication, automatic HTTP fetch, or reload handling.
@@ -47,6 +53,7 @@ class BoaDPSHelper(_SignalRConnection):
         reconnect_max_delay_seconds: float = 30.0,
         callback_queue_maxsize: int = 0,
         heartbeat_timeout_seconds: float | None = 30.0,
+        lease_refresh_interval_days: float | None = 13.0,
         logger: logging.Logger | None = None,
     ):
         if callback is not None and not callable(callback):
@@ -59,6 +66,8 @@ class BoaDPSHelper(_SignalRConnection):
             raise ValueError("heartbeat_timeout_seconds must be a positive finite number or None")
         if reconnect_initial_delay_seconds < 0 or reconnect_max_delay_seconds < reconnect_initial_delay_seconds:
             raise ValueError("Invalid reconnect delays")
+        if lease_refresh_interval_days is not None and not 0 < lease_refresh_interval_days < BOA_LEASE_DAYS:
+            raise ValueError("lease_refresh_interval_days must be greater than 0 and less than 14, or None")
         self._username, self._public_api_key = username, public_api_key
         self.api_helper = None
         self.logger = logger or logging.getLogger(__name__)
@@ -67,6 +76,7 @@ class BoaDPSHelper(_SignalRConnection):
         self.reconnect_max_delay_seconds = reconnect_max_delay_seconds
         self.callback_queue_maxsize = callback_queue_maxsize
         self.heartbeat_timeout_seconds = heartbeat_timeout_seconds
+        self.lease_refresh_interval_days = lease_refresh_interval_days
         self._default_callback = callback
         self._callback = callback
         self._subscribed = False
@@ -79,6 +89,8 @@ class BoaDPSHelper(_SignalRConnection):
         self._stop_requested = threading.Event()
         self._connection_task = None
         self._restore_task = None
+        self._lease_refresh_task = None
+        self._last_join_monotonic = None
         self._heartbeat_task = None
         self._heartbeat_monitor_started_at = None
         self._last_heartbeat_monotonic = None
@@ -235,6 +247,8 @@ class BoaDPSHelper(_SignalRConnection):
                 await self._join(timeout)
                 self._subscribed = True
                 self._start_heartbeat_monitor()
+                if self.lease_refresh_interval_days is not None:
+                    self._lease_refresh_task = asyncio.create_task(self._lease_refresh_loop())
                 self.logger.info("Subscribed to BOA updates.")
             return BOA_PUSH_NAME
 
@@ -243,6 +257,42 @@ class BoaDPSHelper(_SignalRConnection):
         self._check_response(response)
         if response.get("data", {}).get("pushName") != BOA_PUSH_NAME:
             raise EnactApiError("DataFormatError", "Unexpected BOA subscription response", response)
+        self._last_join_monotonic = monotonic()
+
+    async def _refresh_subscription_lease(self) -> bool:
+        async with self._get_subscription_lock():
+            if not self._subscribed or self._stop_requested.is_set() or not self.is_connected:
+                return False
+            if self.lease_refresh_interval_days is None or self._last_join_monotonic is None:
+                return False
+            if monotonic() - self._last_join_monotonic >= self.lease_refresh_interval_days * 86400:
+                await self._join(30)
+                self.logger.info("BOA subscription lease renewed for 14 days.")
+            return True
+
+    async def _lease_refresh_loop(self) -> None:
+        delay = max(self.reconnect_initial_delay_seconds, 0.1)
+        while self._subscribed and not self._stop_requested.is_set():
+            remaining = self.lease_refresh_interval_days * 86400 - (monotonic() - self._last_join_monotonic)
+            await asyncio.sleep(max(remaining, 0))
+            if not self._subscribed or self._stop_requested.is_set():
+                return
+            try:
+                if await self._refresh_subscription_lease():
+                    delay = max(self.reconnect_initial_delay_seconds, 0.1)
+                    continue
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                self.logger.warning("Unable to renew BOA subscription lease; will retry.")
+            await asyncio.sleep(delay)
+            delay = min(max(delay * 2, 0.1), max(self.reconnect_max_delay_seconds, 0.1))
+
+    async def _stop_lease_refresh(self) -> None:
+        if self._lease_refresh_task is not None:
+            self._lease_refresh_task.cancel()
+            await asyncio.gather(self._lease_refresh_task, return_exceptions=True)
+            self._lease_refresh_task = None
 
     @staticmethod
     def _check_response(response) -> None:
@@ -348,6 +398,8 @@ class BoaDPSHelper(_SignalRConnection):
             if not self._subscribed:
                 return False
             self._subscribed = False
+            await self._stop_lease_refresh()
+            self._last_join_monotonic = None
             await self._stop_heartbeat_monitor()
             self._callback = None
             await self._leave_signalr_group(BOA_PUSH_NAME, timeout=timeout)

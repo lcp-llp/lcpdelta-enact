@@ -257,6 +257,135 @@ def test_subscription_reuses_group_and_updates_callback_without_duplicate_handle
     asyncio.run(run())
 
 
+@pytest.mark.parametrize("interval", [0, -1, 14, 15, float("nan"), float("inf")])
+def test_lease_refresh_interval_must_be_before_backend_expiry(interval):
+    with pytest.raises(ValueError, match="lease_refresh_interval_days"):
+        helper(lease_refresh_interval_days=interval)
+
+
+def test_lease_renews_after13_days_without_replacing_callback_or_handlers(monkeypatch):
+    clock = [0.0]
+    monkeypatch.setattr(boa_module, "monotonic", lambda: clock[0])
+
+    async def run():
+        stream = helper(heartbeat_timeout_seconds=None)
+        callback = stream._callback
+        await stream._subscribe(callback, 1)
+        task = stream._lease_refresh_task
+        handlers = stream.hub_connection.handlers.copy()
+        clock[0] = 12 * 86400
+        assert await stream._refresh_subscription_lease()
+        assert stream.hub_connection.calls == [("JoinBoaPush", [])]
+        await stream._restore_subscription()
+        assert stream._last_join_monotonic == 0
+        clock[0] = 13 * 86400
+        assert await stream._refresh_subscription_lease()
+        assert stream._last_join_monotonic == clock[0]
+        assert stream.hub_connection.calls == [
+            ("JoinBoaPush", []),
+            ("ReconnectToPush", [BOA_PUSH_NAME]),
+            ("JoinBoaPush", []),
+        ]
+        assert stream._callback is callback
+        assert stream.hub_connection.handlers == handlers
+        await stream._unsubscribe(1)
+        assert task.done()
+        assert stream._lease_refresh_task is None
+
+    asyncio.run(run())
+
+
+def test_failed_or_disconnected_renewal_keeps_deadline_and_retries(monkeypatch):
+    clock = [0.0]
+    monkeypatch.setattr(boa_module, "monotonic", lambda: clock[0])
+
+    async def run():
+        stream = helper(heartbeat_timeout_seconds=None)
+        await stream._subscribe(stream._callback, 1)
+        clock[0] = 13 * 86400
+        stream._connected.clear()
+        assert not await stream._refresh_subscription_lease()
+        assert len(stream.hub_connection.calls) == 1
+        stream._connected.set()
+        stream.hub_connection.responses["JoinBoaPush"] = {
+            "messages": [{"errorCode": "RateLimited", "message": "Try later"}]
+        }
+        with pytest.raises(EnactApiError):
+            await stream._refresh_subscription_lease()
+        assert stream._last_join_monotonic == 0
+        stream.hub_connection.responses.clear()
+        assert await stream._refresh_subscription_lease()
+        assert stream._last_join_monotonic == clock[0]
+        await stream._shutdown_async(wait_for_callbacks=True)
+        assert stream._lease_refresh_task is None
+
+    asyncio.run(run())
+
+
+def test_expired_reconnect_fallback_resets_renewal_deadline(monkeypatch):
+    clock = [0.0]
+    monkeypatch.setattr(boa_module, "monotonic", lambda: clock[0])
+
+    async def run():
+        stream = helper(heartbeat_timeout_seconds=None)
+        await stream._subscribe(stream._callback, 1)
+        clock[0] = 15 * 86400
+        stream.hub_connection.responses["ReconnectToPush"] = {
+            "messages": [{"errorCode": "ReconnectUnavailable", "message": "Lease expired"}]
+        }
+        await stream._restore_subscription()
+        assert stream._last_join_monotonic == clock[0]
+        calls = list(stream.hub_connection.calls)
+        assert await stream._refresh_subscription_lease()
+        assert stream.hub_connection.calls == calls
+        await stream._unsubscribe(1)
+
+    asyncio.run(run())
+
+
+def test_automatic_lease_renewal_can_be_disabled():
+    async def run():
+        stream = helper(lease_refresh_interval_days=None, heartbeat_timeout_seconds=None)
+        await stream._subscribe(stream._callback, 1)
+        assert stream._lease_refresh_task is None
+        assert not await stream._refresh_subscription_lease()
+        await stream._unsubscribe(1)
+
+    asyncio.run(run())
+
+
+def test_renewal_loop_waits13_days_then_retries_failure_with_backoff(monkeypatch):
+    clock = [0.0]
+    sleeps = []
+    attempts = []
+    monkeypatch.setattr(boa_module, "monotonic", lambda: clock[0])
+
+    async def sleep(seconds):
+        sleeps.append(seconds)
+        clock[0] += seconds
+
+    async def run():
+        stream = helper(heartbeat_timeout_seconds=None)
+        stream._subscribed = True
+        stream._last_join_monotonic = 0.0
+
+        async def renew():
+            attempts.append(clock[0])
+            if len(attempts) == 1:
+                raise TimeoutError("Temporary failure")
+            stream._last_join_monotonic = clock[0]
+            stream._stop_requested.set()
+            return True
+
+        monkeypatch.setattr(stream, "_refresh_subscription_lease", renew)
+        monkeypatch.setattr(boa_module.asyncio, "sleep", sleep)
+        await stream._lease_refresh_loop()
+        assert sleeps == [13 * 86400, 2.0, 0]
+        assert attempts == [13 * 86400, 13 * 86400 + 2]
+
+    asyncio.run(run())
+
+
 def test_join_errors_keep_structured_fields(caplog):
     caplog.set_level(logging.INFO)
 
