@@ -58,8 +58,6 @@ Python projects raw frontend rows into the established public fields:
 | `volume`, `bidPrice`, `offerPrice`, `cost` | Existing public BOA units and signs; values are preserved. |
 | `soFlag`, `storFlag`, `cadlFlag` | Boolean BOA classification flags. |
 | `bidOnTableTypeEnum`, `fuelType` | Public classification values. |
-| `sel`, `mzt`, `ndb`, `ndo`, `ndz`, `mnzt` | Nullable operating parameters. |
-| `coords` | Rounded to three decimals, midpoint away from zero; unavailable coordinates are `[0.0, 0.0]`. |
 | `additionalBsadData` | BSAD public `plantId`, `partyName`, `fuelType`, or null. |
 | `acceptedTime` | Nullable source acceptance timestamp, mapped from frontend `timeAccepted`. |
 

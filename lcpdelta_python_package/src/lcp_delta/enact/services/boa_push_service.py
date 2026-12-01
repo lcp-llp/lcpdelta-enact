@@ -5,7 +5,6 @@ from __future__ import annotations
 import copy
 from dataclasses import dataclass
 from datetime import date, datetime
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any
 
 
@@ -19,12 +18,6 @@ _PUBLIC_FIELDS = (
     "cost",
     "bidOnTableTypeEnum",
     "fuelType",
-    "sel",
-    "mzt",
-    "ndb",
-    "ndo",
-    "ndz",
-    "mnzt",
 )
 _BOOLEAN_FIELDS = ("isBid", "isAccepted", "soFlag", "storFlag", "cadlFlag")
 
@@ -32,19 +25,6 @@ _BOOLEAN_FIELDS = ("isBid", "isAccepted", "soFlag", "storFlag", "cadlFlag")
 def _public_row(row: dict[str, Any]) -> dict[str, Any]:
     result = {key: copy.deepcopy(row.get(key)) for key in _PUBLIC_FIELDS}
     result.update({key: row.get(key, False) == 1 for key in _BOOLEAN_FIELDS})
-    coords = row.get("coords")
-    if coords is None:
-        result["coords"] = [0.0, 0.0]
-    else:
-        if not isinstance(coords, list) or len(coords) != 2:
-            raise ValueError("Invalid BOA coordinates")
-        try:
-            values = [Decimal(str(value)) for value in coords]
-            if not all(value.is_finite() for value in values):
-                raise ValueError("Invalid BOA coordinates")
-            result["coords"] = [float(value.quantize(Decimal("0.001"), rounding=ROUND_HALF_UP)) for value in values]
-        except InvalidOperation as error:
-            raise ValueError("Invalid BOA coordinates") from error
     result["additionalBsadData"] = None
     bsad = row.get("additionalBsadData")
     if row.get("fuelType") == "BSAD" and bsad is not None:

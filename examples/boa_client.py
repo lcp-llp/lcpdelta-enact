@@ -42,7 +42,9 @@ Each callback receives one BoaPush containing:
 Rows that may be relevant for ingestion include:
 
 ------------------------------------------------
-`deltaId` : This represents the unique id of the source row, its componenets include: {plantId}_{bodId}_{cadlFlag}_{soFlag}_{storFlag}_{terreFlag}_{offerPrice}_{bidPrice}.
+`deltaId` : This represents the unique id of the source row.
+For accepted row its componenets include: {plantId}_{bodId}_{cadlFlag}_{soFlag}_{storFlag}_{terreFlag}_{offerPrice}_{bidPrice}.
+For on-table row its componenets include: {plantId}_{bodId}.
 This can be used to uniquely identify and match source rows across updates.
 
 `plantId`, `bodId`, `isBid`, `isAccepted` : Plant/BOD identifiers and Boolean side/status flags.

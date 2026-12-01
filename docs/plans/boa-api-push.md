@@ -7,7 +7,7 @@ Updated 25 November 2026 following the agreed changes to the original accepted-o
 - The backend publishes one frontend-compatible `boaDashboardUpdated` delta per settlement period. API and frontend connections consume the same publication.
 - `JoinBoaPush()` maintains a rolling 24-hour UTC window from the current settlement period: 48 half-hour groups, end exclusive. Existing GB conversion handles 46/48/50-period days. Frontend period subscriptions remain unchanged.
 - Python exposes `BoaDPSHelper`, one subscription and one callback receiving `BoaPush`. Accepted and on-table bids/offers each have changed and removed collections.
-- The wire decoder reads the nested `datePeriod`/`item` envelope and projects rows to the established public format. Internal frontend fields are omitted; public Boolean flags, coordinates, BSAD metadata and acceptance timestamps retain their public representation.
+- The wire decoder reads the nested `datePeriod`/`item` envelope and projects rows to the public format. Frontend details, coordinates and operating parameters are omitted; public Boolean flags, BSAD metadata and acceptance timestamps are retained.
 - Predicted rows are ignored, including predicted removals. They never synthesize a removal of a previously delivered actual row. There is no local row-history cache.
 - `reloadRequired` and `previousRevision` are ignored and omitted from Python callback objects. Empty cleaned batches do not invoke callbacks. No reload warnings, HTTP fetches or revision-gap/deduplication workflow is added.
 - Existing callback ordering, bounded backpressure, connection restoration, heartbeat monitoring and shutdown behaviour are retained. Restoring a connection only resumes future delivery.

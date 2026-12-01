@@ -81,7 +81,7 @@ def test_decodes_complete_batch_without_changing_values_or_aliasing_input():
     assert batch.date == date(2026, 11, 6)
     assert (batch.period, batch.revision) == (24, 105)
     assert batch.accepted_bids[0]["bidPrice"] == Decimal("51.234567")
-    assert batch.accepted_bids[0]["sel"] is None
+    assert "sel" not in batch.accepted_bids[0]
     assert batch.accepted_offers[0]["deltaId"] == "offer-1"
     assert batch.removed_accepted_bids[0]["deltaId"] == "old-bid"
     assert batch.removed_accepted_offers == ()
@@ -91,12 +91,18 @@ def test_decodes_complete_batch_without_changing_values_or_aliasing_input():
     assert batch.accepted_bids[0]["volume"] == -12.5
 
 
-def test_public_projection_rounds_coordinates_maps_time_and_hides_frontend_details():
+def test_public_projection_maps_time_and_hides_excluded_fields():
     raw = payload()
     row = raw["item"]["acceptedBids"][0]
     row.update(
         {
             "coords": [-4.1235, 57.9995],
+            "sel": 100,
+            "mzt": 10,
+            "ndb": 20,
+            "ndo": 30,
+            "ndz": 40,
+            "mnzt": 50,
             "timeAccepted": "2026-11-06T11:31:02Z",
             "fuelType": "BSAD",
             "colour": "private",
@@ -111,11 +117,11 @@ def test_public_projection_rounds_coordinates_maps_time_and_hides_frontend_detai
         }
     )
     result = BoaPush.from_payload(raw).accepted_bids[0]
-    assert result["coords"] == [-4.124, 58.0]
     assert result["acceptedTime"] == row["timeAccepted"]
     assert result["isBid"] is True
     assert result["additionalBsadData"] == {"plantId": "ASSET", "partyName": "PARTY", "fuelType": "Battery"}
     assert not {"colour", "allBoaInfoRaw", "theoretical", "timeAccepted"} & result.keys()
+    assert not {"coords", "sel", "mzt", "ndb", "ndo", "ndz", "mnzt"} & result.keys()
 
 
 @pytest.mark.parametrize("flag", ["theoretical", "nonBmPrediction"])
@@ -240,6 +246,8 @@ def test_subscription_reuses_group_and_updates_callback_without_duplicate_handle
             "zeroPnUpdate",
             "earliestDateInBuffer",
             "nonBmStorUpdate",
+            "periodChange",
+            "replenishSubscriptions",
         ]
         assert await stream._unsubscribe(1)
         assert not await stream._unsubscribe(1)
