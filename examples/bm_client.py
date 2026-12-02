@@ -1,6 +1,6 @@
 """
-This file provides an example callback method for listening to accepted and on-table GB BOA updates.
-The on_update method below is invoke for each boa push recieved, a user should change this to handle boa pushes as required for their use case.
+This file provides an example callback method for listening to accepted and on-table GB BM updates.
+The on_update method below is invoke for each bm push recieved, a user should change this to handle bm pushes as required for their use case.
 
 #######
 SET UP:
@@ -9,7 +9,7 @@ SET UP:
 Setup and run from the repository root (PowerShell):
     $env:LCPDELTA_ENACT_USERNAME = "<your username>"
     $env:LCPDELTA_ENACT_API_KEY = "<your public API key>"
-    python examples/boa_client.py
+    python examples/bm_client.py
 
 For maintainers explicitly testing staging, set $env:ENACT_ENV = "dev" before
 running. Clients should normally leave ENACT_ENV unset.
@@ -32,7 +32,7 @@ Data:
 
 One subscription covers a rolling 24 hours from the current settlement period.
 
-Each callback receives one BoaPush containing:
+Each callback receives one BMPush containing:
     date, period, revision: GB settlement date/period and source revision.
     accepted_bids, accepted_offers: complete changed rows to insert or replace.
     removed_accepted_bids, removed_accepted_offers: previous rows to remove.
@@ -51,7 +51,7 @@ This can be used to uniquely identify and match source rows across updates.
 
 `volume`, `bidPrice`, `offerPrice`, `cost` : price and volume identifiers.
 
-`soFlag`, `storFlag`, `cadlFlag` : Boolean BOA classification flags.
+`soFlag`, `storFlag`, `cadlFlag` : Boolean BM classification flags.
 
 `bidOnTableTypeEnum`, `fuelType` : Used if want to filter by fuel or turn on type.
 
@@ -64,7 +64,7 @@ If maintaining state, apply removals before changed rows, keyed by date, period,
 
 Keep the callback quick; hand slow storage or processing work off to another worker.
 
-See boa-api docs for further examples and explanation of the data structure.
+See bm-api docs for further examples and explanation of the data structure.
 
 #######
 Example:
@@ -86,7 +86,7 @@ from datetime import datetime, timezone
 
 import pandas as pd
 
-from lcp_delta.enact import BoaDPSHelper, BoaPush
+from lcp_delta.enact import BMDPSHelper, BMPush
 
 # example for filter on period, or specific plant
 TARGET_DATE = datetime(2026, 12, 1).date()
@@ -106,7 +106,7 @@ COLLECTIONS_TO_SHOW = {
 }
 
 
-def on_update(batch: BoaPush) -> None:
+def on_update(batch: BMPush) -> None:
     """Display one batch for testing; replace this with your own raw-data handling.
 
     The table is only an example presentation. The batch contains cleaned
@@ -167,7 +167,7 @@ async def main() -> None:
     if not username or not key:
         raise RuntimeError("Set LCPDELTA_ENACT_USERNAME and LCPDELTA_ENACT_API_KEY before running this example")
 
-    stream = BoaDPSHelper(
+    stream = BMDPSHelper(
         username,
         key,
         # Replace this callback with your own raw-batch handling.
@@ -180,9 +180,9 @@ async def main() -> None:
         heartbeat_timeout_seconds=30,
     )
     try:
-        logging.getLogger(__name__).info("Connecting and subscribing to BOA updates...")
-        await stream.async_subscribe_to_boa_updates()
-        logging.getLogger(__name__).info("Listening for BOA changes. Press Ctrl+C to stop.")
+        logging.getLogger(__name__).info("Connecting and subscribing to BM updates...")
+        await stream.async_subscribe_to_bm_updates()
+        logging.getLogger(__name__).info("Listening for BM changes. Press Ctrl+C to stop.")
         await asyncio.Event().wait()
     finally:
         # Always close, including if subscribing fails or Ctrl+C cancels main().

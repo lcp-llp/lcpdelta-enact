@@ -852,7 +852,7 @@ class APIHelper(APIHelperBase):
 
             period `int` (optional): The period for which to retrieve the BM data. If None and date input is of type datetime, the period is calculated (rounded down to the nearest half-hour).
 
-            include_accepted_times `bool`: Choose whether object include BOA accepted times or not
+            include_accepted_times `bool`: Choose whether object include BM accepted times or not
 
         Returns:
             Response: A pandas DataFrame containing the BM data.
@@ -861,7 +861,7 @@ class APIHelper(APIHelperBase):
             `TypeError`: If the period is not an integer or if no period is given and date is not of type datetime.
         """
         request_body = bm_service.generate_by_period_request(date, period, include_accepted_times)
-        response = self._post_request(self.endpoints.BOA, request_body, long_timeout=True)
+        response = self._post_request(self.endpoints.BM, request_body, long_timeout=True)
         return bm_service.process_by_period_response(response)
     
     async def get_bm_data_by_period_async(
@@ -869,7 +869,7 @@ class APIHelper(APIHelperBase):
     ) -> pd.DataFrame:
         """An asynchronous version of `get_bm_data_by_period`."""
         request_body = bm_service.generate_by_period_request(date, period, include_accepted_times)
-        response = await self._post_request_async(self.endpoints.BOA, request_body, long_timeout=True)
+        response = await self._post_request_async(self.endpoints.BM, request_body, long_timeout=True)
         return bm_service.process_by_period_response(response)
     
     def get_bm_data_by_day(
@@ -884,7 +884,7 @@ class APIHelper(APIHelperBase):
         same as get_bm_data_by_search except include_accepted_times and include_on_table default is true
         """
         request_body = bm_service.generate_by_search_request(date, option, search_string, include_accepted_times, include_on_table)
-        response = self._get_request(self.endpoints.BOA_DAILY, request_body, long_timeout=True)
+        response = self._get_request(self.endpoints.BM_DAILY, request_body, long_timeout=True)
         return bm_service.process_by_search_response(response)
     
     async def get_bm_data_by_day_async(
@@ -897,7 +897,7 @@ class APIHelper(APIHelperBase):
     ) -> pd.DataFrame:
         """An asynchronous version of `get_bm_data_by_day`."""
         request_body = bm_service.generate_by_search_request(date, option, search_string, include_accepted_times, include_on_table)
-        response = await self._get_request_async(self.endpoints.BOA_DAILY, request_body, long_timeout=True)
+        response = await self._get_request_async(self.endpoints.BM_DAILY, request_body, long_timeout=True)
         return bm_service.process_by_search_response(response)
 
     def get_bm_data_by_day_range(
@@ -918,8 +918,8 @@ class APIHelper(APIHelperBase):
 
             option `str`: The search option; can be set to "plant", "fuel", or "all".
 
-            search_string `str`: The search string to match against the BM data. If option is "plant", this allows you to filter BOA actions by BMU ID (e.g. "CARR" for all Carrington units).
-                                If option is "fuel", this allows you to filter BOA actions by fuel type (e.g. "Coal"). If Option is "all", this must not be passed as an argument.
+            search_string `str`: The search string to match against the BM data. If option is "plant", this allows you to filter BM actions by BMU ID (e.g. "CARR" for all Carrington units).
+                                If option is "fuel", this allows you to filter BM actions by fuel type (e.g. "Coal"). If Option is "all", this must not be passed as an argument.
 
             include_accepted_times `bool`: Determine whether the returned object includes a column for accepted times in the response object. Defaults to True.
 
@@ -933,7 +933,7 @@ class APIHelper(APIHelperBase):
         more_pages = True
         while more_pages:
             request_body = bm_service.generate_date_range_request(start_date, end_date, include_accepted_times, option, search_string, include_on_table, cursor)
-            response = self._get_request(self.endpoints.BOA_DAY_RANGE, request_body, long_timeout=True)
+            response = self._get_request(self.endpoints.BM_DAY_RANGE, request_body, long_timeout=True)
             page_data = response.get("data", {})
             rows = page_data.get("data", [])
 
@@ -965,7 +965,7 @@ class APIHelper(APIHelperBase):
         more_pages = True
         while more_pages:
             request_body = bm_service.generate_date_range_request(start_date, end_date, include_accepted_times, option, search_string, include_on_table, cursor)
-            response = await self._get_request_async(self.endpoints.BOA_DAY_RANGE, request_body, long_timeout=True)
+            response = await self._get_request_async(self.endpoints.BM_DAY_RANGE, request_body, long_timeout=True)
             page_data = response.get("data", {})
             rows = page_data.get("data", [])
 
@@ -996,8 +996,8 @@ class APIHelper(APIHelperBase):
 
             option `str`: The search option; can be set to "plant", "fuel", or "all".
 
-            search_string `str`: The search string to match against the BM data. If option is "plant", this allows you to filter BOA actions by BMU ID (e.g. "CARR" for all Carrington units).
-                                If option is "fuel", this allows you to filter BOA actions by fuel type (e.g. "Coal"). If Option is "all", this must not be passed as an argument.
+            search_string `str`: The search string to match against the BM data. If option is "plant", this allows you to filter BM actions by BMU ID (e.g. "CARR" for all Carrington units).
+                                If option is "fuel", this allows you to filter BM actions by fuel type (e.g. "Coal"). If Option is "all", this must not be passed as an argument.
 
             include_accepted_times `bool`: Determine whether the returned object includes a column for accepted times in the response object. Defaults to false.
 
@@ -1006,7 +1006,7 @@ class APIHelper(APIHelperBase):
             Response: A pandas DataFrame containing the BM data.
         """
         request_body = bm_service.generate_by_search_request(date, option, search_string, include_accepted_times, include_on_table)
-        response = self._get_request(self.endpoints.BOA_DAILY, request_body, long_timeout=True)
+        response = self._get_request(self.endpoints.BM_DAILY, request_body, long_timeout=True)
         return bm_service.process_by_search_response(response)
 
     async def get_bm_data_by_search_async(
@@ -1019,7 +1019,7 @@ class APIHelper(APIHelperBase):
     ) -> pd.DataFrame:
         """An asynchronous version of `get_bm_data_by_search`."""
         request_body = bm_service.generate_by_search_request(date, option, search_string, include_accepted_times, include_on_table)
-        response = await self._get_request_async(self.endpoints.BOA_DAILY, request_body, long_timeout=True)
+        response = await self._get_request_async(self.endpoints.BM_DAILY, request_body, long_timeout=True)
         return bm_service.process_by_search_response(response)
 
     def get_leaderboard_data_legacy(

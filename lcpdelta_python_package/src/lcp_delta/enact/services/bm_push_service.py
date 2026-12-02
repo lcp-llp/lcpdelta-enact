@@ -1,4 +1,4 @@
-"""Decode the shared BOA wire format into cleaned public row batches."""
+"""Decode the shared BM wire format into cleaned public row batches."""
 
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ def _public_row(row: dict[str, Any]) -> dict[str, Any]:
     bsad = row.get("additionalBsadData")
     if row.get("fuelType") == "BSAD" and bsad is not None:
         if not isinstance(bsad, dict):
-            raise ValueError("Invalid BOA BSAD metadata")
+            raise ValueError("Invalid BM BSAD metadata")
         result["additionalBsadData"] = {
             "plantId": bsad.get("assetId"),
             "partyName": bsad.get("partyId"),
@@ -40,7 +40,7 @@ def _public_row(row: dict[str, Any]) -> dict[str, Any]:
 
 
 @dataclass(frozen=True)
-class BoaPush:
+class BMPush:
     """One cleaned batch; revision is source metadata, not a delivery sequence.
 
     Changed collections contain complete public rows to insert/replace; removed
@@ -62,7 +62,7 @@ class BoaPush:
     removed_table_offers: tuple[dict[str, Any], ...]
 
     @classmethod
-    def from_payload(cls, payload: Any) -> BoaPush:
+    def from_payload(cls, payload: Any) -> BMPush:
         """Project a shared batch without fetching data or retaining row history.
 
         Frontend reloadRequired and previousRevision are deliberately ignored.
@@ -70,10 +70,10 @@ class BoaPush:
         while isinstance(payload, (list, tuple)) and len(payload) == 1:
             payload = payload[0]
         if not isinstance(payload, dict):
-            raise ValueError("Expected a BOA object")
+            raise ValueError("Expected a BM object")
         date_period, item = payload["datePeriod"], payload["item"]
         if not isinstance(date_period, dict) or not isinstance(item, dict):
-            raise ValueError("Invalid BOA envelope")
+            raise ValueError("Invalid BM envelope")
         settlement_date = datetime.fromisoformat(date_period["date"]).date()
         period, revision = date_period["period"], item["revision"]
         if type(period) is not int or not 1 <= period <= 50:
@@ -84,10 +84,10 @@ class BoaPush:
         def rows(key):
             values = item[key]
             if not isinstance(values, list) or any(not isinstance(row, dict) for row in values):
-                raise ValueError("Invalid BOA row collection")
+                raise ValueError("Invalid BM row collection")
             actual = [row for row in values if not row.get("theoretical") and not row.get("nonBmPrediction")]
             if any(not isinstance(row.get("deltaId"), str) or not row["deltaId"] for row in actual):
-                raise ValueError("Invalid BOA row identity")
+                raise ValueError("Invalid BM row identity")
             return tuple(_public_row(row) for row in actual)
 
         return cls(

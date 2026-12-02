@@ -8,11 +8,11 @@ from decimal import Decimal
 from pathlib import Path
 
 import pytest
-import lcp_delta.enact.boa_dps_helper as boa_module
+import lcp_delta.enact.bm_dps_helper as bm_module
 
 from lcp_delta.common.http.exceptions import EnactApiError
-from lcp_delta.enact import BoaDPSHelper, BoaPush
-from lcp_delta.enact.boa_dps_helper import BOA_PUSH_NAME
+from lcp_delta.enact import BMDPSHelper, BMPush
+from lcp_delta.enact.bm_dps_helper import BM_PUSH_NAME
 
 
 def payload(revision=105):
@@ -35,8 +35,8 @@ def payload(revision=105):
 
 
 def test_backend_serialization_fixture_decodes_without_losing_public_fields():
-    raw = json.loads((Path(__file__).parent / "fixtures/boa-push.json").read_text())
-    batch = BoaPush.from_payload(raw)
+    raw = json.loads((Path(__file__).parent / "fixtures/bm-push.json").read_text())
+    batch = BMPush.from_payload(raw)
     assert batch.date == date(2026, 11, 6)
     assert batch.revision == 105
     assert batch.accepted_bids[0]["deltaId"] == "EXAMPLE_PLANT_-1_False_False_False_False_100_50"
@@ -61,14 +61,14 @@ class FakeHub:
 
     async def send(self, method, args, callback):
         self.calls.append((method, args))
-        await callback(self.responses.get(method, {"data": {"pushName": BOA_PUSH_NAME}}))
+        await callback(self.responses.get(method, {"data": {"pushName": BM_PUSH_NAME}}))
 
     async def close(self):
         self.closed = True
 
 
 def helper(callback=lambda _batch: None, **kwargs):
-    stream = BoaDPSHelper("user", "key", callback, auto_connect=False, **kwargs)
+    stream = BMDPSHelper("user", "key", callback, auto_connect=False, **kwargs)
     stream.hub_connection = FakeHub()
     stream._connected.set()
     return stream
@@ -77,7 +77,7 @@ def helper(callback=lambda _batch: None, **kwargs):
 def test_decodes_complete_batch_without_changing_values_or_aliasing_input():
     raw = payload()
     raw["item"]["acceptedBids"][0]["bidPrice"] = Decimal("51.234567")
-    batch = BoaPush.from_payload([raw])
+    batch = BMPush.from_payload([raw])
     assert batch.date == date(2026, 11, 6)
     assert (batch.period, batch.revision) == (24, 105)
     assert batch.accepted_bids[0]["bidPrice"] == Decimal("51.234567")
@@ -116,7 +116,7 @@ def test_public_projection_maps_time_and_hides_excluded_fields():
             },
         }
     )
-    result = BoaPush.from_payload(raw).accepted_bids[0]
+    result = BMPush.from_payload(raw).accepted_bids[0]
     assert result["acceptedTime"] == row["timeAccepted"]
     assert result["isBid"] is True
     assert result["additionalBsadData"] == {"plantId": "ASSET", "partyName": "PARTY", "fuelType": "Battery"}
@@ -130,7 +130,7 @@ def test_predictions_are_ignored_in_changes_and_removals_without_synthetic_remov
     for key, rows in raw["item"].items():
         if isinstance(rows, list):
             raw["item"][key] = [{"deltaId": "prediction", flag: True}]
-    result = BoaPush.from_payload(raw)
+    result = BMPush.from_payload(raw)
     assert not any(
         (
             result.accepted_bids,
@@ -147,9 +147,9 @@ def test_predictions_are_ignored_in_changes_and_removals_without_synthetic_remov
 
 def test_reload_required_and_previous_revision_do_not_change_or_enter_the_public_batch():
     raw = payload()
-    expected = BoaPush.from_payload(raw)
+    expected = BMPush.from_payload(raw)
     raw["item"].update(reloadRequired=True, previousRevision="ignored frontend metadata")
-    result = BoaPush.from_payload(raw)
+    result = BMPush.from_payload(raw)
     assert result == expected
     assert not hasattr(result, "reload_required")
     assert not hasattr(result, "previous_revision")
@@ -227,7 +227,7 @@ def test_rejects_malformed_contract(change):
     raw = payload()
     raw["datePeriod" if "date" in change or "period" in change else "item"].update(change)
     with pytest.raises((ValueError, KeyError, TypeError)):
-        BoaPush.from_payload(raw)
+        BMPush.from_payload(raw)
 
 
 def test_subscription_reuses_group_and_updates_callback_without_duplicate_handlers():
@@ -235,13 +235,13 @@ def test_subscription_reuses_group_and_updates_callback_without_duplicate_handle
         stream = helper()
         first = lambda _batch: None
         second = lambda _batch: None
-        assert await stream._subscribe(first, 1) == BOA_PUSH_NAME
-        assert await stream._subscribe(second, 1) == BOA_PUSH_NAME
+        assert await stream._subscribe(first, 1) == BM_PUSH_NAME
+        assert await stream._subscribe(second, 1) == BM_PUSH_NAME
         assert stream._callback is second
-        assert stream.group_names == (BOA_PUSH_NAME,)
+        assert stream.group_names == (BM_PUSH_NAME,)
         assert stream.hub_connection.calls == [("JoinBoaPush", [])]
         assert list(stream.hub_connection.handlers) == [
-            BOA_PUSH_NAME,
+            BM_PUSH_NAME,
             "heartbeat",
             "zeroPnUpdate",
             "earliestDateInBuffer",
@@ -251,7 +251,7 @@ def test_subscription_reuses_group_and_updates_callback_without_duplicate_handle
         ]
         assert await stream._unsubscribe(1)
         assert not await stream._unsubscribe(1)
-        assert stream.hub_connection.calls[-1] == ("LeaveGroup", [BOA_PUSH_NAME])
+        assert stream.hub_connection.calls[-1] == ("LeaveGroup", [BM_PUSH_NAME])
         assert stream.group_names == ()
 
     asyncio.run(run())
@@ -265,7 +265,7 @@ def test_lease_refresh_interval_must_be_before_backend_expiry(interval):
 
 def test_lease_renews_after13_days_without_replacing_callback_or_handlers(monkeypatch):
     clock = [0.0]
-    monkeypatch.setattr(boa_module, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(bm_module, "monotonic", lambda: clock[0])
 
     async def run():
         stream = helper(heartbeat_timeout_seconds=None)
@@ -283,7 +283,7 @@ def test_lease_renews_after13_days_without_replacing_callback_or_handlers(monkey
         assert stream._last_join_monotonic == clock[0]
         assert stream.hub_connection.calls == [
             ("JoinBoaPush", []),
-            ("ReconnectToPush", [BOA_PUSH_NAME]),
+            ("ReconnectToPush", [BM_PUSH_NAME]),
             ("JoinBoaPush", []),
         ]
         assert stream._callback is callback
@@ -297,7 +297,7 @@ def test_lease_renews_after13_days_without_replacing_callback_or_handlers(monkey
 
 def test_failed_or_disconnected_renewal_keeps_deadline_and_retries(monkeypatch):
     clock = [0.0]
-    monkeypatch.setattr(boa_module, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(bm_module, "monotonic", lambda: clock[0])
 
     async def run():
         stream = helper(heartbeat_timeout_seconds=None)
@@ -324,7 +324,7 @@ def test_failed_or_disconnected_renewal_keeps_deadline_and_retries(monkeypatch):
 
 def test_expired_reconnect_fallback_resets_renewal_deadline(monkeypatch):
     clock = [0.0]
-    monkeypatch.setattr(boa_module, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(bm_module, "monotonic", lambda: clock[0])
 
     async def run():
         stream = helper(heartbeat_timeout_seconds=None)
@@ -358,7 +358,7 @@ def test_renewal_loop_waits13_days_then_retries_failure_with_backoff(monkeypatch
     clock = [0.0]
     sleeps = []
     attempts = []
-    monkeypatch.setattr(boa_module, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(bm_module, "monotonic", lambda: clock[0])
 
     async def sleep(seconds):
         sleeps.append(seconds)
@@ -378,7 +378,7 @@ def test_renewal_loop_waits13_days_then_retries_failure_with_backoff(monkeypatch
             return True
 
         monkeypatch.setattr(stream, "_refresh_subscription_lease", renew)
-        monkeypatch.setattr(boa_module.asyncio, "sleep", sleep)
+        monkeypatch.setattr(bm_module.asyncio, "sleep", sleep)
         await stream._lease_refresh_loop()
         assert sleeps == [13 * 86400, 2.0, 0]
         assert attempts == [13 * 86400, 13 * 86400 + 2]
@@ -399,7 +399,7 @@ def test_join_errors_keep_structured_fields(caplog):
         assert error.value.error_code == "DataCapped"
         assert error.value.message == "Allowance exhausted"
         assert not stream._subscribed
-        assert "Subscribed to BOA updates." not in caplog.text
+        assert "Subscribed to BM updates." not in caplog.text
 
     asyncio.run(run())
 
@@ -409,7 +409,7 @@ def test_reconnect_restores_future_delivery_and_rejoins_expired_subscription():
         stream = helper()
         stream._subscribed = True
         await stream._restore_subscription()
-        assert stream.hub_connection.calls == [("ReconnectToPush", [BOA_PUSH_NAME])]
+        assert stream.hub_connection.calls == [("ReconnectToPush", [BM_PUSH_NAME])]
         stream.hub_connection.responses["ReconnectToPush"] = {
             "messages": [{"errorCode": "DataFormatError", "message": "Subscribe again"}]
         }
@@ -509,21 +509,21 @@ def test_public_sync_async_subscription_and_close_parity_without_network(caplog)
     stream.connect = lambda **_kwargs: stream
     stream._start_loop_thread()
     try:
-        assert stream.subscribe_to_boa_updates() == BOA_PUSH_NAME
-        assert asyncio.run(stream.async_subscribe_to_boa_updates()) == BOA_PUSH_NAME
-        assert asyncio.run(stream.async_unsubscribe_from_boa_updates())
-        assert stream.unsubscribe_from_boa_updates() is False
-        assert stream.subscribe_to_boa_updates() == BOA_PUSH_NAME
+        assert stream.subscribe_to_bm_updates() == BM_PUSH_NAME
+        assert asyncio.run(stream.async_subscribe_to_bm_updates()) == BM_PUSH_NAME
+        assert asyncio.run(stream.async_unsubscribe_from_bm_updates())
+        assert stream.unsubscribe_from_bm_updates() is False
+        assert stream.subscribe_to_bm_updates() == BM_PUSH_NAME
         asyncio.run(stream.async_close())
         assert stream._closed
         assert not stream._thread.is_alive()
         assert stream.hub_connection.closed
         stream.close()
         messages = [record.getMessage() for record in caplog.records]
-        assert messages.count("Closing BOA SignalR connection...") == 1
-        assert messages.count("Accepted BOA SignalR connection closed.") == 1
-        assert messages.index("Closing BOA SignalR connection...") < messages.index(
-            "Accepted BOA SignalR connection closed."
+        assert messages.count("Closing BM SignalR connection...") == 1
+        assert messages.count("Accepted BM SignalR connection closed.") == 1
+        assert messages.index("Closing BM SignalR connection...") < messages.index(
+            "Accepted BM SignalR connection closed."
         )
     finally:
         if not stream._closed:
@@ -636,12 +636,12 @@ def test_heartbeat_timeout_requires_positive_finite_value(timeout):
 
 def test_heartbeat_warns_once_per_outage_and_logs_recovery_using_local_receipt_time(monkeypatch, caplog):
     clock = [100.0]
-    monkeypatch.setattr(boa_module, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(bm_module, "monotonic", lambda: clock[0])
     caplog.set_level(logging.INFO)
 
     async def run():
         stream = helper()
-        await stream._subscribe(lambda _batch: pytest.fail("Heartbeat reached BOA callback"), 1)
+        await stream._subscribe(lambda _batch: pytest.fail("Heartbeat reached BM callback"), 1)
         caplog.clear()
         clock[0] = 129.9
         stream._check_heartbeat()
@@ -679,7 +679,7 @@ def test_heartbeat_warns_once_per_outage_and_logs_recovery_using_local_receipt_t
 
 def test_heartbeat_monitor_pauses_on_disconnect_and_resets_grace_on_reconnect(monkeypatch, caplog):
     clock = [100.0]
-    monkeypatch.setattr(boa_module, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(bm_module, "monotonic", lambda: clock[0])
 
     async def run():
         stream = helper()
@@ -717,11 +717,11 @@ def test_lifecycle_logs_distinguish_open_connection_from_restored_subscription(c
         stream._connected.clear()
         await stream._on_open()
         assert "SignalR connection opened." in caplog.text
-        assert "Subscribed to BOA updates." not in caplog.text
+        assert "Subscribed to BM updates." not in caplog.text
 
         await stream._subscribe(lambda _batch: None, 1)
         await stream._subscribe(lambda _batch: None, 1)
-        assert caplog.text.count("Subscribed to BOA updates.") == 1
+        assert caplog.text.count("Subscribed to BM updates.") == 1
 
         caplog.clear()
         await stream._on_close()
@@ -731,10 +731,10 @@ def test_lifecycle_logs_distinguish_open_connection_from_restored_subscription(c
         assert "may be missed while disconnected" in caplog.text
 
         await stream._on_open()
-        assert "Restoring BOA subscription..." in caplog.text
+        assert "Restoring BM subscription..." in caplog.text
         assert "subscription restored" not in caplog.text
         await stream._restore_task
-        assert "Accepted BOA subscription restored" in caplog.text
+        assert "Accepted BM subscription restored" in caplog.text
         assert "not replayed" in caplog.text
 
         caplog.clear()
@@ -742,14 +742,14 @@ def test_lifecycle_logs_distinguish_open_connection_from_restored_subscription(c
         await stream._on_close()
         assert not caplog.records  # Orderly shutdown should not warn about unexpected disconnection.
         await stream._shutdown_async(wait_for_callbacks=True)
-        assert "Stopped BOA subscription." in caplog.text
+        assert "Stopped BM subscription." in caplog.text
 
     asyncio.run(run())
 
 
 def test_unsubscribe_and_shutdown_cancel_heartbeat_monitor_without_false_warnings(monkeypatch, caplog):
     clock = [100.0]
-    monkeypatch.setattr(boa_module, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(bm_module, "monotonic", lambda: clock[0])
 
     async def run():
         stream = helper()
@@ -778,7 +778,7 @@ def test_unsubscribe_and_shutdown_cancel_heartbeat_monitor_without_false_warning
 
 def test_heartbeat_monitor_can_be_disabled(monkeypatch, caplog):
     clock = [100.0]
-    monkeypatch.setattr(boa_module, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(bm_module, "monotonic", lambda: clock[0])
 
     async def run():
         stream = helper(heartbeat_timeout_seconds=None)
@@ -795,7 +795,7 @@ def test_heartbeat_monitor_can_be_disabled(monkeypatch, caplog):
 
 def test_heartbeat_watchdog_task_checks_freshness_without_a_heartbeat(monkeypatch):
     clock = [100.0]
-    monkeypatch.setattr(boa_module, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(bm_module, "monotonic", lambda: clock[0])
 
     async def run():
         warning = asyncio.Event()

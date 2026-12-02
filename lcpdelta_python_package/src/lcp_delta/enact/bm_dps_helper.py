@@ -11,23 +11,23 @@ from typing import Any, Callable
 
 from lcp_delta.common.http.exceptions import EnactApiError
 from lcp_delta.enact._signalr_connection import _SignalRConnection
-from lcp_delta.enact.services.boa_push_service import BoaPush
+from lcp_delta.enact.services.bm_push_service import BMPush
 
 
-BOA_PUSH_NAME = "boaDashboardUpdated"
-BOA_LEASE_DAYS = 14
+BM_PUSH_NAME = "boaDashboardUpdated"
+BM_LEASE_DAYS = 14
 
 
-class BoaDPSHelper(_SignalRConnection):
+class BMDPSHelper(_SignalRConnection):
     """Receive live accepted and on-table bid/offer updates.
 
-    Provide a callback that accepts a BoaPush batch containing changed and removed rows.
+    Provide a callback that accepts a BMPush batch containing changed and removed rows.
     The callback can be sync or async.
-    
+
     Updates start when you subscribe. There is no initial snapshot. Updates missed
     while disconnected are not replayed.
 
-    Subscriptions last for 14 days, the helper automatically renews the lease before it expires 
+    Subscriptions last for 14 days, the helper automatically renews the lease before it expires
     using the same connection and callback based on ``lease_refresh_interval_days``.
 
     The engine broadcasts a heartbeat every five seconds. A missing heartbeat
@@ -40,7 +40,7 @@ class BoaDPSHelper(_SignalRConnection):
         self,
         username: str,
         public_api_key: str,
-        callback: Callable[[BoaPush], Any] | None = None,
+        callback: Callable[[BMPush], Any] | None = None,
         *,
         auto_connect: bool = True,
         reconnect: bool = True,
@@ -74,7 +74,7 @@ class BoaDPSHelper(_SignalRConnection):
             raise ValueError("heartbeat_timeout_seconds must be a positive finite number or None")
         if reconnect_initial_delay_seconds < 0 or reconnect_max_delay_seconds < reconnect_initial_delay_seconds:
             raise ValueError("Invalid reconnect delays")
-        if lease_refresh_interval_days is not None and not 0 < lease_refresh_interval_days < BOA_LEASE_DAYS:
+        if lease_refresh_interval_days is not None and not 0 < lease_refresh_interval_days < BM_LEASE_DAYS:
             raise ValueError("lease_refresh_interval_days must be greater than 0 and less than 14, or None")
         self._username, self._public_api_key = username, public_api_key
         self.api_helper = None
@@ -119,19 +119,19 @@ class BoaDPSHelper(_SignalRConnection):
 
     @property
     def group_names(self) -> tuple[str, ...]:
-        return (BOA_PUSH_NAME,) if self._subscribed else ()
+        return (BM_PUSH_NAME,) if self._subscribed else ()
 
-    def __enter__(self) -> BoaDPSHelper:
+    def __enter__(self) -> BMDPSHelper:
         self.connect()
         return self
 
     def __exit__(self, exc_type, exc, traceback) -> None:
         self.close()
 
-    def subscribe_to_boa_updates(self, callback=None, *, timeout: float = 30) -> str:
+    def subscribe_to_bm_updates(self, callback=None, *, timeout: float = 30) -> str:
         """Subscribe to future accepted/on-table GB batches through one callback."""
         if self._is_running_on_helper_loop():
-            raise RuntimeError("Use async_subscribe_to_boa_updates on the helper's event loop")
+            raise RuntimeError("Use async_subscribe_to_bm_updates on the helper's event loop")
         callback = self._callback if callback is None else callback
         if callback is None:
             callback = self._default_callback
@@ -142,9 +142,9 @@ class BoaDPSHelper(_SignalRConnection):
             raise TimeoutError("Timed out waiting for the SignalR connection to open")
         return self._run_in_loop(self._subscribe(callback, timeout)).result(timeout=timeout + 5)
 
-    async def async_subscribe_to_boa_updates(self, callback=None, *, timeout: float = 30) -> str:
+    async def async_subscribe_to_bm_updates(self, callback=None, *, timeout: float = 30) -> str:
         """Subscribe without blocking the caller's event loop."""
-        return await asyncio.to_thread(self.subscribe_to_boa_updates, callback, timeout=timeout)
+        return await asyncio.to_thread(self.subscribe_to_bm_updates, callback, timeout=timeout)
 
     async def _ensure_connection_started(self) -> None:
         if self._connection_task is None or self._connection_task.done():
@@ -158,7 +158,7 @@ class BoaDPSHelper(_SignalRConnection):
         self._register_handler()
         self.logger.info("SignalR connection opened.")
         if self._subscribed:
-            self.logger.info("Restoring BOA subscription...")
+            self.logger.info("Restoring BM subscription...")
             self._start_heartbeat_monitor()
             self._restore_task = asyncio.create_task(self._restore_subscription())
 
@@ -169,11 +169,11 @@ class BoaDPSHelper(_SignalRConnection):
         if self._restore_task is not None:
             self._restore_task.cancel()
         if was_connected and not self._stop_requested.is_set():
-            self.logger.warning("SignalR connection closed; BOA updates may be missed while disconnected.")
+            self.logger.warning("SignalR connection closed; BM updates may be missed while disconnected.")
 
     def _register_handler(self) -> None:
         handlers = {
-            BOA_PUSH_NAME: self._handle_batch,
+            BM_PUSH_NAME: self._handle_batch,
             "heartbeat": self._handle_heartbeat,
             "zeroPnUpdate": self._ignore_broadcast,
             "earliestDateInBuffer": self._ignore_broadcast,
@@ -257,14 +257,14 @@ class BoaDPSHelper(_SignalRConnection):
                 self._start_heartbeat_monitor()
                 if self.lease_refresh_interval_days is not None:
                     self._lease_refresh_task = asyncio.create_task(self._lease_refresh_loop())
-                self.logger.info("Subscribed to BOA updates.")
-            return BOA_PUSH_NAME
+                self.logger.info("Subscribed to BM updates.")
+            return BM_PUSH_NAME
 
     async def _join(self, timeout) -> None:
         response = await self._send_with_response("JoinBoaPush", [], timeout=timeout)
         self._check_response(response)
-        if response.get("data", {}).get("pushName") != BOA_PUSH_NAME:
-            raise EnactApiError("DataFormatError", "Unexpected BOA subscription response", response)
+        if response.get("data", {}).get("pushName") != BM_PUSH_NAME:
+            raise EnactApiError("DataFormatError", "Unexpected BM subscription response", response)
         self._last_join_monotonic = monotonic()
 
     async def _refresh_subscription_lease(self) -> bool:
@@ -275,7 +275,7 @@ class BoaDPSHelper(_SignalRConnection):
                 return False
             if monotonic() - self._last_join_monotonic >= self.lease_refresh_interval_days * 86400:
                 await self._join(30)
-                self.logger.info("BOA subscription lease renewed for 14 days.")
+                self.logger.info("BM subscription lease renewed for 14 days.")
             return True
 
     async def _lease_refresh_loop(self) -> None:
@@ -292,7 +292,7 @@ class BoaDPSHelper(_SignalRConnection):
             except asyncio.CancelledError:
                 raise
             except Exception:
-                self.logger.warning("Unable to renew BOA subscription lease; will retry.")
+                self.logger.warning("Unable to renew BM subscription lease; will retry.")
             await asyncio.sleep(delay)
             delay = min(max(delay * 2, 0.1), max(self.reconnect_max_delay_seconds, 0.1))
 
@@ -305,7 +305,7 @@ class BoaDPSHelper(_SignalRConnection):
     @staticmethod
     def _check_response(response) -> None:
         if not isinstance(response, dict):
-            raise EnactApiError("DataFormatError", "Invalid BOA subscription response", response)
+            raise EnactApiError("DataFormatError", "Invalid BM subscription response", response)
         for message in response.get("messages", []):
             if message.get("errorCode"):
                 raise EnactApiError(message["errorCode"], message.get("message", "Subscription failed"), response)
@@ -318,7 +318,7 @@ class BoaDPSHelper(_SignalRConnection):
                     if not self._subscribed:
                         return
                     try:
-                        response = await self._send_with_response("ReconnectToPush", [BOA_PUSH_NAME], timeout=30)
+                        response = await self._send_with_response("ReconnectToPush", [BM_PUSH_NAME], timeout=30)
                         self._check_response(response)
                     except EnactApiError as exc:
                         if exc.error_code not in {"DataFormatError", "ReconnectUnavailable"}:
@@ -327,14 +327,14 @@ class BoaDPSHelper(_SignalRConnection):
                     if not self.is_connected or self._stop_requested.is_set():
                         return
                     self.logger.info(
-                        "Accepted BOA subscription restored; listening for future updates. "
+                        "Accepted BM subscription restored; listening for future updates. "
                         "Updates missed during disconnection are not replayed."
                     )
                 return
             except asyncio.CancelledError:
                 raise
             except Exception:
-                self.logger.warning("Unable to restore BOA subscription")
+                self.logger.warning("Unable to restore BM subscription")
                 if not self.reconnect:
                     return
                 await asyncio.sleep(max(delay, 0.1))
@@ -345,9 +345,9 @@ class BoaDPSHelper(_SignalRConnection):
         if callback is None or self._stop_requested.is_set():
             return
         try:
-            batch = BoaPush.from_payload(payload)
+            batch = BMPush.from_payload(payload)
         except (KeyError, TypeError, ValueError):
-            self.logger.warning("Ignoring malformed BOA batch")
+            self.logger.warning("Ignoring malformed BM batch")
             return
         if not any(
             (
@@ -384,22 +384,22 @@ class BoaDPSHelper(_SignalRConnection):
                     if inspect.isawaitable(result):
                         await result
             except Exception:
-                self.logger.warning("Error in BOA callback")
+                self.logger.warning("Error in BM callback")
             finally:
                 self._queue.task_done()
                 if self._callback_slots is not None:
                     self._callback_slots.release()
 
-    def unsubscribe_from_boa_updates(self, *, timeout: float = 30) -> bool:
+    def unsubscribe_from_bm_updates(self, *, timeout: float = 30) -> bool:
         """Leave the feed; callbacks already queued may still run."""
         if self._is_running_on_helper_loop():
-            raise RuntimeError("Use async_unsubscribe_from_boa_updates on the helper's event loop")
+            raise RuntimeError("Use async_unsubscribe_from_bm_updates on the helper's event loop")
         if self._loop is None or self._closed:
             return False
         return self._run_in_loop(self._unsubscribe(timeout)).result(timeout=timeout + 5)
 
-    async def async_unsubscribe_from_boa_updates(self, *, timeout: float = 30) -> bool:
-        return await asyncio.to_thread(self.unsubscribe_from_boa_updates, timeout=timeout)
+    async def async_unsubscribe_from_bm_updates(self, *, timeout: float = 30) -> bool:
+        return await asyncio.to_thread(self.unsubscribe_from_bm_updates, timeout=timeout)
 
     async def _unsubscribe(self, timeout) -> bool:
         async with self._get_subscription_lock():
@@ -410,8 +410,8 @@ class BoaDPSHelper(_SignalRConnection):
             self._last_join_monotonic = None
             await self._stop_heartbeat_monitor()
             self._callback = None
-            await self._leave_signalr_group(BOA_PUSH_NAME, timeout=timeout)
-            self.logger.info("Stopped BOA subscription.")
+            await self._leave_signalr_group(BM_PUSH_NAME, timeout=timeout)
+            self.logger.info("Stopped BM subscription.")
             return True
 
     async def _shutdown_async(self, *, wait_for_callbacks: bool, leave_groups_timeout: float = 5) -> None:
@@ -437,7 +437,7 @@ class BoaDPSHelper(_SignalRConnection):
             raise RuntimeError("Close the helper from outside its callback loop")
         if self._closed:
             return
-        self.logger.info("Closing BOA SignalR connection...")
+        self.logger.info("Closing BM SignalR connection...")
         self._stop_requested.set()
         drained = False
         try:
@@ -461,7 +461,7 @@ class BoaDPSHelper(_SignalRConnection):
                     wait=wait_for_callbacks and drained, cancel_futures=not wait_for_callbacks or not drained
                 )
             self._closed = True
-        self.logger.info("Accepted BOA SignalR connection closed.")
+        self.logger.info("Accepted BM SignalR connection closed.")
 
     async def async_close(self, *, wait_for_callbacks: bool = True, timeout: float = 10) -> None:
         """Close without blocking the caller's event loop; call outside this helper's callbacks."""
