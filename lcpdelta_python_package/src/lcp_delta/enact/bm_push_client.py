@@ -18,7 +18,7 @@ BM_PUSH_NAME = "boaDashboardUpdated"
 BM_LEASE_DAYS = 14
 
 
-class BMDPSHelper(_SignalRConnection):
+class BMPushClient(_SignalRConnection):
     """Receive live accepted and on-table bid/offer updates.
 
     Provide a callback that accepts a BMPush batch containing changed and removed rows.
@@ -27,13 +27,13 @@ class BMDPSHelper(_SignalRConnection):
     Updates start when you subscribe. There is no initial snapshot. Updates missed
     while disconnected are not replayed.
 
-    Subscriptions last for 14 days, the helper automatically renews the lease before it expires
+    Subscriptions last for 14 days, the client automatically renews the lease before it expires
     using the same connection and callback based on ``lease_refresh_interval_days``.
 
     The engine broadcasts a heartbeat every five seconds. A missing heartbeat
     warns once after ``heartbeat_timeout_seconds`` and may suggest missed updates.
 
-    Call close() when finished, or use the helper as a context manager.
+    Call close() when finished, or use the client as a context manager.
     """
 
     def __init__(
@@ -121,7 +121,7 @@ class BMDPSHelper(_SignalRConnection):
     def group_names(self) -> tuple[str, ...]:
         return (BM_PUSH_NAME,) if self._subscribed else ()
 
-    def __enter__(self) -> BMDPSHelper:
+    def __enter__(self) -> BMPushClient:
         self.connect()
         return self
 

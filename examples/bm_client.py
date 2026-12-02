@@ -86,7 +86,7 @@ from datetime import datetime, timezone
 
 import pandas as pd
 
-from lcp_delta.enact import BMDPSHelper, BMPush
+from lcp_delta.enact import BMPushClient, BMPush
 
 # example for filter on period, or specific plant
 TARGET_DATE = datetime(2026, 12, 1).date()
@@ -167,7 +167,7 @@ async def main() -> None:
     if not username or not key:
         raise RuntimeError("Set LCPDELTA_ENACT_USERNAME and LCPDELTA_ENACT_API_KEY before running this example")
 
-    stream = BMDPSHelper(
+    stream = BMPushClient(
         username,
         key,
         # Replace this callback with your own raw-batch handling.

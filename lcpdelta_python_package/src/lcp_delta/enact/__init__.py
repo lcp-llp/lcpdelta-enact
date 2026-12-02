@@ -12,5 +12,5 @@ from ..common.credentials_holder import CredentialsHolder
 from .api_helper import APIHelper
 from .dps_helper import DPSHelper
 from .multi_series_dps_helper import MultiSeriesDPSHelper, MultiSeriesPushMetadata, PlantPushMetadata
-from .bm_dps_helper import BMDPSHelper, BMPush
+from .bm_push_client import BMPushClient, BMPush
 from .chart_helper import ChartHelper

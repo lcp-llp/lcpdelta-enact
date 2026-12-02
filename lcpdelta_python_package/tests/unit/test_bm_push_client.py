@@ -8,11 +8,11 @@ from decimal import Decimal
 from pathlib import Path
 
 import pytest
-import lcp_delta.enact.bm_dps_helper as bm_module
+import lcp_delta.enact.bm_push_client as bm_module
 
 from lcp_delta.common.http.exceptions import EnactApiError
-from lcp_delta.enact import BMDPSHelper, BMPush
-from lcp_delta.enact.bm_dps_helper import BM_PUSH_NAME
+from lcp_delta.enact import BMPushClient, BMPush
+from lcp_delta.enact.bm_push_client import BM_PUSH_NAME
 
 
 def payload(revision=105):
@@ -68,7 +68,7 @@ class FakeHub:
 
 
 def helper(callback=lambda _batch: None, **kwargs):
-    stream = BMDPSHelper("user", "key", callback, auto_connect=False, **kwargs)
+    stream = BMPushClient("user", "key", callback, auto_connect=False, **kwargs)
     stream.hub_connection = FakeHub()
     stream._connected.set()
     return stream

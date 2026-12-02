@@ -2,13 +2,13 @@
 
 import pytest
 
-from lcp_delta.enact import BMDPSHelper
+from lcp_delta.enact import BMPushClient
 from tests.integration import enact_username, enact_public_api_key
 
 
 @pytest.mark.asyncio
 async def test_bm_subscription_and_unsubscribe():
-    helper = BMDPSHelper(enact_username, enact_public_api_key, lambda _batch: None, auto_connect=False)
+    helper = BMPushClient(enact_username, enact_public_api_key, lambda _batch: None, auto_connect=False)
     try:
         group = await helper.async_subscribe_to_bm_updates(timeout=30)
         assert group == "boaDashboardUpdated"
