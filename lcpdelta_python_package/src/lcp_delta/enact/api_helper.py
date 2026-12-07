@@ -1,5 +1,5 @@
 import pandas as pd
-from datetime import datetime
+from datetime import date, datetime
 from typing import Union
 
 from lcp_delta.global_helpers import convert_datetime_to_iso
@@ -20,6 +20,7 @@ from lcp_delta.enact.services import (
     nordpool_service,
     plant_service,
     series_service,
+    skip_rates_service
 )
 
 class APIHelper(APIHelperBase):
@@ -890,7 +891,7 @@ class APIHelper(APIHelperBase):
 
             period `int` (optional): The period for which to retrieve the BM data. If None and date input is of type datetime, the period is calculated (rounded down to the nearest half-hour).
 
-            include_accepted_times `bool`: Choose whether object include BOA accepted times or not
+            include_accepted_times `bool`: Choose whether object include BM accepted times or not
 
         Returns:
             Response: A pandas DataFrame containing the BM data.
@@ -899,7 +900,7 @@ class APIHelper(APIHelperBase):
             `TypeError`: If the period is not an integer or if no period is given and date is not of type datetime.
         """
         request_body = bm_service.generate_by_period_request(date, period, include_accepted_times)
-        response = self._post_request(self.endpoints.BOA, request_body, long_timeout=True)
+        response = self._post_request(self.endpoints.BM, request_body, long_timeout=True)
         return bm_service.process_by_period_response(response)
     
     async def get_bm_data_by_period_async(
@@ -907,7 +908,7 @@ class APIHelper(APIHelperBase):
     ) -> pd.DataFrame:
         """An asynchronous version of `get_bm_data_by_period`."""
         request_body = bm_service.generate_by_period_request(date, period, include_accepted_times)
-        response = await self._post_request_async(self.endpoints.BOA, request_body, long_timeout=True)
+        response = await self._post_request_async(self.endpoints.BM, request_body, long_timeout=True)
         return bm_service.process_by_period_response(response)
     
     def get_bm_data_by_day(
@@ -922,7 +923,7 @@ class APIHelper(APIHelperBase):
         same as get_bm_data_by_search except include_accepted_times and include_on_table default is true
         """
         request_body = bm_service.generate_by_search_request(date, option, search_string, include_accepted_times, include_on_table)
-        response = self._get_request(self.endpoints.BOA_DAILY, request_body, long_timeout=True)
+        response = self._get_request(self.endpoints.BM_DAILY, request_body, long_timeout=True)
         return bm_service.process_by_search_response(response)
     
     async def get_bm_data_by_day_async(
@@ -935,7 +936,7 @@ class APIHelper(APIHelperBase):
     ) -> pd.DataFrame:
         """An asynchronous version of `get_bm_data_by_day`."""
         request_body = bm_service.generate_by_search_request(date, option, search_string, include_accepted_times, include_on_table)
-        response = await self._get_request_async(self.endpoints.BOA_DAILY, request_body, long_timeout=True)
+        response = await self._get_request_async(self.endpoints.BM_DAILY, request_body, long_timeout=True)
         return bm_service.process_by_search_response(response)
 
     def get_bm_data_by_day_range(
@@ -956,8 +957,8 @@ class APIHelper(APIHelperBase):
 
             option `str`: The search option; can be set to "plant", "fuel", or "all".
 
-            search_string `str`: The search string to match against the BM data. If option is "plant", this allows you to filter BOA actions by BMU ID (e.g. "CARR" for all Carrington units).
-                                If option is "fuel", this allows you to filter BOA actions by fuel type (e.g. "Coal"). If Option is "all", this must not be passed as an argument.
+            search_string `str`: The search string to match against the BM data. If option is "plant", this allows you to filter BM actions by BMU ID (e.g. "CARR" for all Carrington units).
+                                If option is "fuel", this allows you to filter BM actions by fuel type (e.g. "Coal"). If Option is "all", this must not be passed as an argument.
 
             include_accepted_times `bool`: Determine whether the returned object includes a column for accepted times in the response object. Defaults to True.
 
@@ -971,7 +972,7 @@ class APIHelper(APIHelperBase):
         more_pages = True
         while more_pages:
             request_body = bm_service.generate_date_range_request(start_date, end_date, include_accepted_times, option, search_string, include_on_table, cursor)
-            response = self._get_request(self.endpoints.BOA_DAY_RANGE, request_body, long_timeout=True)
+            response = self._get_request(self.endpoints.BM_DAY_RANGE, request_body, long_timeout=True)
             page_data = response.get("data", {})
             rows = page_data.get("data", [])
 
@@ -1003,7 +1004,7 @@ class APIHelper(APIHelperBase):
         more_pages = True
         while more_pages:
             request_body = bm_service.generate_date_range_request(start_date, end_date, include_accepted_times, option, search_string, include_on_table, cursor)
-            response = await self._get_request_async(self.endpoints.BOA_DAY_RANGE, request_body, long_timeout=True)
+            response = await self._get_request_async(self.endpoints.BM_DAY_RANGE, request_body, long_timeout=True)
             page_data = response.get("data", {})
             rows = page_data.get("data", [])
 
@@ -1034,8 +1035,8 @@ class APIHelper(APIHelperBase):
 
             option `str`: The search option; can be set to "plant", "fuel", or "all".
 
-            search_string `str`: The search string to match against the BM data. If option is "plant", this allows you to filter BOA actions by BMU ID (e.g. "CARR" for all Carrington units).
-                                If option is "fuel", this allows you to filter BOA actions by fuel type (e.g. "Coal"). If Option is "all", this must not be passed as an argument.
+            search_string `str`: The search string to match against the BM data. If option is "plant", this allows you to filter BM actions by BMU ID (e.g. "CARR" for all Carrington units).
+                                If option is "fuel", this allows you to filter BM actions by fuel type (e.g. "Coal"). If Option is "all", this must not be passed as an argument.
 
             include_accepted_times `bool`: Determine whether the returned object includes a column for accepted times in the response object. Defaults to false.
 
@@ -1044,7 +1045,7 @@ class APIHelper(APIHelperBase):
             Response: A pandas DataFrame containing the BM data.
         """
         request_body = bm_service.generate_by_search_request(date, option, search_string, include_accepted_times, include_on_table)
-        response = self._get_request(self.endpoints.BOA_DAILY, request_body, long_timeout=True)
+        response = self._get_request(self.endpoints.BM_DAILY, request_body, long_timeout=True)
         return bm_service.process_by_search_response(response)
 
     async def get_bm_data_by_search_async(
@@ -1057,7 +1058,7 @@ class APIHelper(APIHelperBase):
     ) -> pd.DataFrame:
         """An asynchronous version of `get_bm_data_by_search`."""
         request_body = bm_service.generate_by_search_request(date, option, search_string, include_accepted_times, include_on_table)
-        response = await self._get_request_async(self.endpoints.BOA_DAILY, request_body, long_timeout=True)
+        response = await self._get_request_async(self.endpoints.BM_DAILY, request_body, long_timeout=True)
         return bm_service.process_by_search_response(response)
 
     def get_leaderboard_data_legacy(
@@ -1604,6 +1605,115 @@ class APIHelper(APIHelperBase):
         response = await self._post_request_async(self.endpoints.CONTRACT_EVOLUTION, request_body)
         return contract_evolution_service.process_contract_evolution_response(response)
 
+    def get_skip_rates_data(
+        self,
+        date_from: date | datetime,
+        date_to: date | datetime,
+        selected_granularity: str = "Day",
+        action_type: str = "Combined",
+        stage: str = "Five",
+        source: str = "Psa",
+        selected_zone: list[str] | None = None,
+        selected_fuel: list[str] | None = None,
+        selected_owners: list[str] | None = None,
+        selected_optimisers: list[str] | None = None,
+        selected_capacity: list[int] | tuple[int, int] | None = None,
+        selected_duration: list[float] | tuple[float, float] | None = None,
+        selected_plants: list[str] | None = None,
+        parse_datetimes: bool = False,
+    ) -> pd.DataFrame:
+        """Gets skip rates data from Enact.
+
+        Args:
+            date_from `datetime.date` or `datetime.datetime`: The start GB local date.
+
+            date_to `datetime.date` or `datetime.datetime`: The end GB local date.
+
+            selected_granularity `str` (optional): The granularity of the data. "FiveMinute",
+                "HalfHourly", "Day" (default), "Week", "Month" or "Year".
+
+            action_type `str` (optional): The action type. "Bid", "Offer" or "Combined" (default).
+
+            stage `str` (optional): The skip-rate stage. "Zero", "One", "Two", "Three", "Four" or
+                "Five" (default).
+
+            source `str` (optional): The source dataset. "Psa" (default) or "AllBm".
+
+            selected_zone `list[str]` (optional): GB zone filters, or ["All Zones"]. Defaults to all zones.
+
+            selected_fuel `list[str]` (optional): Fuel filters, or ["All Fuels"]. Defaults to all fuels.
+
+            selected_owners `list[str]` (optional): Owner filters.
+
+            selected_optimisers `list[str]` (optional): Optimiser filters.
+
+            selected_capacity `list[int]` (optional): Minimum and maximum capacity filter.
+
+            selected_duration `list[float]` (optional): Minimum and maximum battery duration filter.
+
+            selected_plants `list[str]` (optional): Plant IDs to filter to. This should not be combined
+                with other plant filters.
+
+            parse_datetimes `bool` (optional): Parse the returned "GB Local Time" column to datetimes.
+                Defaults to False.
+
+        Returns:
+            Response: A pandas DataFrame containing skip rates data.
+        """
+        request_body = skip_rates_service.generate_request(
+            date_from,
+            date_to,
+            selected_granularity,
+            action_type,
+            stage,
+            source,
+            selected_zone,
+            selected_fuel,
+            selected_owners,
+            selected_optimisers,
+            selected_capacity,
+            selected_duration,
+            selected_plants,
+        )
+        response = self._post_request(self.endpoints.SKIP_RATES, request_body)
+        return skip_rates_service.process_response(response, parse_datetimes)
+
+    async def get_skip_rates_data_async(
+        self,
+        date_from: date | datetime,
+        date_to: date | datetime,
+        selected_granularity: str = "Day",
+        action_type: str = "Combined",
+        stage: str = "Five",
+        source: str = "Psa",
+        selected_zone: list[str] | None = None,
+        selected_fuel: list[str] | None = None,
+        selected_owners: list[str] | None = None,
+        selected_optimisers: list[str] | None = None,
+        selected_capacity: list[int] | tuple[int, int] | None = None,
+        selected_duration: list[float] | tuple[float, float] | None = None,
+        selected_plants: list[str] | None = None,
+        parse_datetimes: bool = False,
+    ) -> pd.DataFrame:
+        """An asynchronous version of `get_skip_rates_data`."""
+        request_body = skip_rates_service.generate_request(
+            date_from,
+            date_to,
+            selected_granularity,
+            action_type,
+            stage,
+            source,
+            selected_zone,
+            selected_fuel,
+            selected_owners,
+            selected_optimisers,
+            selected_capacity,
+            selected_duration,
+            selected_plants,
+        )
+        response = await self._post_request_async(self.endpoints.SKIP_RATES, request_body)
+        return skip_rates_service.process_response(response, parse_datetimes)
+
     def get_ancillary_contract_data(
         self,
         ancillary_contract_type: str,
@@ -2044,7 +2154,6 @@ class APIHelper(APIHelperBase):
             options 'List[str]' : List of options to get evolution metrics for. Accepted values:
             [       
                 NivOutturn,
-                SystemPrice,
                 MostExpensiveBidAccepted,
                 MostExpensiveOfferAccepted,
                 MostExpensiveUnflaggedBidAccepted,
@@ -2096,7 +2205,6 @@ class APIHelper(APIHelperBase):
             options 'List[str]' : List of options to get evolution metrics for. Accepted values:
             [       
                 NivOutturn,
-                SystemPrice,
                 MostExpensiveBidAccepted,
                 MostExpensiveOfferAccepted,
                 MostExpensiveUnflaggedBidAccepted,
@@ -2140,7 +2248,11 @@ class APIHelper(APIHelperBase):
         options: list[str],
     ) -> pd.DataFrame:
         """
-        Get Niv Evolution Metrics for all periods, over a date range.
+        Get NIV evolution metrics over an inclusive date range.
+
+        Fetches every daily page automatically (one API usage unit per page).
+        Returns Date, Period, Metric, Timestamp and Value columns. Dates retain
+        the API's dd-MM-yyyy format; timestamps are returned without conversion.
 
         Args:
             start_date 'datetime' : start date to request
@@ -2149,7 +2261,6 @@ class APIHelper(APIHelperBase):
             options 'List[str]' : List of options to get evolution metrics for. Accepted values:
             [       
                 NivOutturn,
-                SystemPrice,
                 MostExpensiveBidAccepted,
                 MostExpensiveOfferAccepted,
                 MostExpensiveUnflaggedBidAccepted,
@@ -2178,13 +2289,21 @@ class APIHelper(APIHelperBase):
         while more_pages:
             request_body = niv_evolution_service.generate_date_range_request(start_date, end_date, options, cursor)
             response = self._get_request(self.endpoints.NIV_EVOLUTION_DATE_RANGE, request_body, long_timeout=True)
-            page_data = response.get("data", {})
 
-            if not page_data:
-                print(f"No data for date: {cursor}")
-            else: 
-                day_data = niv_evolution_service.process_response(page_data)
-                all_data.append(day_data)
+            page_date = cursor or start_date.strftime("%Y-%m-%d")
+            if response is None:
+                raise ValueError(
+                    f"NIV evolution API pagination failed for {page_date}."
+                )
+            
+            try:
+                day_data = niv_evolution_service.process_response(response["data"])
+            except (ValueError, KeyError, TypeError) as exc:
+                raise ValueError(
+                    f"Failed to process NIV evolution page {page_date}: {exc}"
+                ) from exc
+            
+            all_data.append(day_data)
                 
             cursor = response.get("nextCursor")
             if not cursor:
@@ -2193,7 +2312,7 @@ class APIHelper(APIHelperBase):
         if all_data:
             df_all = pd.concat(all_data, ignore_index=True)
         else:
-            df_all = pd.DataFrame(columns=["Date", "Period", "Timestamp"])
+            df_all = pd.DataFrame(columns=niv_evolution_service.COLUMNS)
         return df_all
     
     async def get_niv_evolution_for_date_range_async(
@@ -2209,13 +2328,21 @@ class APIHelper(APIHelperBase):
         while more_pages:
             request_body = niv_evolution_service.generate_date_range_request(start_date, end_date, options, cursor)
             response = await self._get_request_async(self.endpoints.NIV_EVOLUTION_DATE_RANGE, request_body, long_timeout=True)
-            page_data = response.get("data", {})
 
-            if not page_data:
-                print(f"No data for date: {cursor}")
-            else: 
-                day_data = niv_evolution_service.process_response(page_data)
-                all_data.append(day_data)
+            page_date = cursor or start_date.strftime("%Y-%m-%d")
+            if response is None:
+                raise ValueError(
+                    f"NIV evolution API pagination failed for {page_date}."
+                )
+            
+            try:
+                day_data = niv_evolution_service.process_response(response["data"])
+            except (ValueError, KeyError, TypeError) as exc:
+                raise ValueError(
+                    f"Failed to process NIV evolution page {page_date}: {exc}"
+                ) from exc
+            
+            all_data.append(day_data)
                 
             cursor = response.get("nextCursor")
             if not cursor:
@@ -2224,7 +2351,7 @@ class APIHelper(APIHelperBase):
         if all_data:
             df_all = pd.concat(all_data, ignore_index=True)
         else:
-            df_all = pd.DataFrame(columns=["Date", "Period", "Timestamp"])
+            df_all = pd.DataFrame(columns=niv_evolution_service.COLUMNS)
         return df_all
     
     def get_carbon_emissions(

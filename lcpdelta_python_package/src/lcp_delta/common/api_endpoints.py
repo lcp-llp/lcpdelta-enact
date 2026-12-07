@@ -98,11 +98,11 @@ class EnactApiEndpoints:
     def HOF_LATEST_FORECAST(self): return f"{self._base_endpoints.MAIN_BASE_URL}/EnactAPI/HistoryOfForecast/get_latest_forecast"
 
     @property
-    def BOA(self): return f"{self._base_endpoints.MAIN_BASE_URL}/EnactAPI/BOA/Data"
+    def BM(self): return f"{self._base_endpoints.MAIN_BASE_URL}/EnactAPI/BOA/Data"
     @property
-    def BOA_DAILY(self): return f"{self._base_endpoints.MAIN_BASE_URL}/EnactAPI/BOA/dailyData"
+    def BM_DAILY(self): return f"{self._base_endpoints.MAIN_BASE_URL}/EnactAPI/BOA/dailyData"
     @property
-    def BOA_DAY_RANGE(self): return f"{self._base_endpoints.MAIN_BASE_URL}/EnactAPI/BOA/rangedData"
+    def BM_DAY_RANGE(self): return f"{self._base_endpoints.MAIN_BASE_URL}/EnactAPI/BOA/rangedData"
     @property
     def ANCILLARY(self): return f"{self._base_endpoints.MAIN_BASE_URL}/EnactAPI/Ancillary/Data"
     @property
@@ -129,6 +129,8 @@ class EnactApiEndpoints:
     def CONTRACT_EVOLUTION(self): return f"{self._base_endpoints.SERIES_BASE_URL}/api/ContractEvolution"
     @property
     def NORDPOOL_CURVES(self): return f"{self._base_endpoints.SERIES_BASE_URL}/api/NordpoolBuySellCurves"
+    @property
+    def SKIP_RATES(self): return f"{self._base_endpoints.SERIES_BASE_URL}/api/SkipRates"
 
     @property
     def EPEX_TRADES(self): return f"{self._base_endpoints.EPEX_BASE_URL}/EnactAPI/Data/Trades"
