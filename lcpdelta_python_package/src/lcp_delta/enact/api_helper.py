@@ -186,19 +186,21 @@ class APIHelper(APIHelperBase):
         country_id: str,
         option_id: list[str] | None = None,
     ) -> dict:
-        """Gets the earliest stored historical day for an exact series selection.
+        """Gets the first available historical day for an exact series selection.
 
         Args:
             series_id `str`: The Enact series ID.
             country_id `str`: The country ID, e.g. "Gb".
-            option_id `list[str]` (optional): Options in series order. For plant
-                series, put the plant ID first, followed by any other options.
-                Omit for series without options.
+            option_id `list[str]` (optional): One complete set of options in
+                series order. For plant series, put the individual plant ID
+                first. Omit for series without options. `%ALL%` is unsupported.
 
         Returns:
-            A dictionary with `firstAvailableDate` as a "YYYY-MM-DD" string,
-            or None when no historical values were found. The backend scans
-            historical data during the request; forecast history is excluded.
+            A dictionary with `firstAvailableDate` as a GB-local date string in
+            "YYYY-MM-DD" format, or `None` when there are no usable historical
+            values. Zero counts as data. For series derived from multiple required
+            inputs, the date is the latest input start date. Gaps in input
+            coverage can push the first combined value to a later day.
 
         Example:
             helper.get_series_availability(
