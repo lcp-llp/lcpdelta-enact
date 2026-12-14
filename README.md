@@ -29,6 +29,16 @@ enact_dps_helper = enact.DPSHelper(username, public_api_key)
 flextrack_api_helper = flextrack.APIHelper(username, public_api_key)
 ```
 
+In the default production configuration, Enact starts with Front Door. If it encounters a connection failure or HTTP 502, 503, or 504, the package tries Main API One and then Main API Two for authentication and Main API data queries. Set `ENACT_MAIN_API_PREFERRED_BACKUP=two` before creating the client to reverse the backup order. The client uses a successful backup for 30 seconds before trying Front Door again.
+
+To compare authentication during a suspected outage, install this checkout (`pip install -e .`), set `LCPDELTA_ENACT_USERNAME` and `LCPDELTA_ENACT_API_KEY` in your environment, and run:
+
+```shell
+python examples/compare_auth_failover.py --pairs 60 --interval 10
+```
+
+The probe pairs the original Front Door-only authentication call with the patched client, alternating which one goes first. It reports HTTP or connection failures, latency, route changes, and pairs where only one side succeeded. `--pairs 0` keeps it running until Ctrl+C and then prints the summary. If Front Door succeeds throughout, the run observed no outage from that machine. The probe prints neither credentials nor tokens.
+
 From here, you can call any of the available helper methods to retrieve data in one call or listen for pushes. The following example makes use of Enact's Series Data endpoint:
 ```python
 from datetime import date
