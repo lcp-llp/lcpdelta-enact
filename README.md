@@ -29,6 +29,8 @@ enact_dps_helper = enact.DPSHelper(username, public_api_key)
 flextrack_api_helper = flextrack.APIHelper(username, public_api_key)
 ```
 
+In the default production configuration, Enact starts with Front Door. If it encounters a connection failure or HTTP 502, 503, or 504, the package tries Main API One and then Main API Two for authentication and Main API data queries. Set `ENACT_MAIN_API_PREFERRED_BACKUP=two` before creating the client to reverse the backup order. The client uses a successful backup for 30 seconds before trying Front Door again.
+
 From here, you can call any of the available helper methods to retrieve data in one call or listen for pushes. The following example makes use of Enact's Series Data endpoint:
 ```python
 from datetime import date

@@ -1,8 +1,11 @@
+import asyncio
+
 import httpx
 from abc import ABC
 from json import JSONDecodeError
 from typing import Callable
 
+from lcp_delta.common.constants import MAIN_BASE_URL
 from lcp_delta.common.credentials_holder import CredentialsHolder
 from lcp_delta.common.api_endpoints import EnactApiEndpoints
 from lcp_delta.common.http.retry_policies import DEFAULT_RETRY_POLICY, UNAUTHORISED_INCLUSIVE_RETRY_POLICY
@@ -22,88 +25,88 @@ class APIHelperBase(ABC):
         self._bypass_frontdoor = bypass_frontdoor
         self.endpoints = EnactApiEndpoints(self.credentials_holder, self._bypass_frontdoor)
 
-    @DEFAULT_RETRY_POLICY
     async def _post_request_async(self, endpoint: str, request_body: dict, long_timeout: bool = False):
-        timeout = httpx.Timeout(5.0, read=60.0) if long_timeout else self.timeout
+        return await self._request_async(endpoint, "POST", request_body=request_body, long_timeout=long_timeout)
 
-        async def make_request(ep):
-            async with httpx.AsyncClient(verify=True, timeout=timeout) as client:
-                return await client.post(ep, json=request_body, headers=self._get_headers())
-
-        response = await make_request(endpoint)
-
-        if response.status_code == 503 and self._bypass_frontdoor:
-            response = self._refresh_fd_bypass_and_retry_on_503(endpoint, make_request)
-
-        if response.status_code == 401 and "WWW-Authenticate" in response.headers:
-            response = await self._retry_with_refreshed_token_async(endpoint, headers=self._get_headers(), request_body=request_body)
-
-        if response.status_code != 200:
-            self._handle_unsuccessful_response(response)
-
-        return response.json()
-
-    @DEFAULT_RETRY_POLICY
     def _post_request(self, endpoint: str, request_body: dict, long_timeout: bool = False):
-        timeout = httpx.Timeout(5.0, read=60.0) if long_timeout else self.timeout
+        return self._request(endpoint, "POST", request_body=request_body, long_timeout=long_timeout)
 
-        def make_request(ep):
-            with httpx.Client(verify=True, timeout=timeout) as client:
-                return client.post(ep, json=request_body, headers=self._get_headers())
-
-        response = make_request(endpoint)
-
-        if response.status_code == 503 and self._bypass_frontdoor:
-            response = self._refresh_fd_bypass_and_retry_on_503(endpoint, make_request)
-
-        if response.status_code == 401 and "WWW-Authenticate" in response.headers:
-            response = self._retry_with_refreshed_token(endpoint, headers=self._get_headers(), request_body=request_body)
-
-        if response.status_code != 200:
-            self._handle_unsuccessful_response(response)
-
-        return response.json()
-
-    @DEFAULT_RETRY_POLICY
     async def _get_request_async(self, endpoint: str, params: dict = None, long_timeout: bool = False):
-        timeout = httpx.Timeout(5.0, read=60.0) if long_timeout else self.timeout
+        return await self._request_async(endpoint, "GET", params=params, long_timeout=long_timeout)
 
-        async def make_request(ep):
-            async with httpx.AsyncClient(verify=True, timeout=timeout) as client:
-                return await client.get(ep, params=params, headers=self._get_headers())
-
-        response = await make_request(endpoint)
-
-        if response.status_code == 503 and self._bypass_frontdoor:
-            response = self._refresh_fd_bypass_and_retry_on_503(endpoint, make_request)
-
-        if response.status_code == 401 and "WWW-Authenticate" in response.headers:
-            response = await self._retry_with_refreshed_token_async(endpoint, params=params, headers=self._get_headers(), method="GET")
-
-        if response.status_code != 200:
-            self._handle_unsuccessful_response(response)
-
-        return response.json()
-
-    @DEFAULT_RETRY_POLICY
     def _get_request(self, endpoint: str, params: dict = None, long_timeout: bool = False):
+        return self._request(endpoint, "GET", params=params, long_timeout=long_timeout)
+
+    def _main_routes(self, endpoint):
+        # The SDK's Main API data endpoints are queries, including the ones using POST.
+        if not self._bypass_frontdoor and endpoint.lower().startswith(f"{MAIN_BASE_URL.lower()}/enactapi/"):
+            return self.credentials_holder.main_api_routes
+        return None
+
+    async def _request_async(self, endpoint, method, request_body=None, params=None, long_timeout=False):
         timeout = httpx.Timeout(5.0, read=60.0) if long_timeout else self.timeout
+        routes = self._main_routes(endpoint)
 
-        def make_request(ep):
+        async def make_request(url):
+            async with httpx.AsyncClient(verify=True, timeout=timeout) as client:
+                if method == "GET":
+                    return await client.get(url, params=params, headers=self._get_headers())
+                return await client.post(url, json=request_body, headers=self._get_headers())
+
+        if routes is not None:
+            response = await routes.send_async(endpoint, make_request)
+            if response.status_code == 401 and "WWW-Authenticate" in response.headers:
+                await asyncio.to_thread(self.credentials_holder.get_bearer_token)
+                response = await routes.send_async(endpoint, make_request)
+            return self._decode_response(response)
+
+        @DEFAULT_RETRY_POLICY
+        async def request_with_retries():
+            response = await make_request(endpoint)
+            if response.status_code == 503 and self._bypass_frontdoor:
+                self.endpoints.refresh_fd_bypass()
+                response = await make_request(self.endpoints.rebuild_endpoint(endpoint))
+            if response.status_code == 401 and "WWW-Authenticate" in response.headers:
+                response = await self._retry_with_refreshed_token_async(
+                    endpoint, headers=self._get_headers(), request_body=request_body, params=params, method=method
+                )
+            return self._decode_response(response)
+
+        return await request_with_retries()
+
+    def _request(self, endpoint, method, request_body=None, params=None, long_timeout=False):
+        timeout = httpx.Timeout(5.0, read=60.0) if long_timeout else self.timeout
+        routes = self._main_routes(endpoint)
+
+        def make_request(url):
             with httpx.Client(verify=True, timeout=timeout) as client:
-                return client.get(ep, params=params, headers=self._get_headers())
+                if method == "GET":
+                    return client.get(url, params=params, headers=self._get_headers())
+                return client.post(url, json=request_body, headers=self._get_headers())
 
-        response = make_request(endpoint)
+        if routes is not None:
+            response = routes.send(endpoint, make_request)
+            if response.status_code == 401 and "WWW-Authenticate" in response.headers:
+                self.credentials_holder.get_bearer_token()
+                response = routes.send(endpoint, make_request)
+            return self._decode_response(response)
 
-        if response.status_code == 503 and self._bypass_frontdoor:
-            response = self._refresh_fd_bypass_and_retry_on_503(endpoint, make_request)
+        @DEFAULT_RETRY_POLICY
+        def request_with_retries():
+            response = make_request(endpoint)
+            if response.status_code == 503 and self._bypass_frontdoor:
+                response = self._refresh_fd_bypass_and_retry_on_503(endpoint, make_request)
+            if response.status_code == 401 and "WWW-Authenticate" in response.headers:
+                response = self._retry_with_refreshed_token(
+                    endpoint, headers=self._get_headers(), request_body=request_body, params=params, method=method
+                )
+            return self._decode_response(response)
 
-        if response.status_code == 401 and "WWW-Authenticate" in response.headers:
-            response = self._retry_with_refreshed_token(endpoint, headers=self._get_headers(), params=params, method="GET")
+        return request_with_retries()
 
+    def _decode_response(self, response):
         if response.status_code != 200:
             self._handle_unsuccessful_response(response)
-
         return response.json()
 
     @UNAUTHORISED_INCLUSIVE_RETRY_POLICY
