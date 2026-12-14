@@ -180,6 +180,47 @@ class APIHelper(APIHelperBase):
         request_body = series_service.generate_series_info_request(series_id, country_id)
         return await self._post_request_async(self.endpoints.SERIES_INFO, request_body)
 
+    def get_series_availability(
+        self,
+        series_id: str,
+        country_id: str,
+        option_id: list[str] | None = None,
+    ) -> dict:
+        """Gets the first available historical day for an exact series selection.
+
+        Args:
+            series_id `str`: The Enact series ID.
+            country_id `str`: The country ID, e.g. "Gb".
+            option_id `list[str]` (optional): One complete set of options in
+                series order. For plant series, put the individual plant ID
+                first. Omit for series without options. `%ALL%` is unsupported.
+
+        Returns:
+            A dictionary with `firstAvailableDate` as a GB-local date string in
+            "YYYY-MM-DD" format, or `None` when there are no usable historical
+            values. Zero counts as data. For series derived from multiple required
+            inputs, the date is the latest input start date. Gaps in input
+            coverage can push the first combined value to a later day.
+
+        Example:
+            helper.get_series_availability(
+                "SkipRateAllBm", "Gb",
+                option_id=["DRAXX-4", "Offer", "Five", "HalfHourly"],
+            )
+        """
+        request_body = series_service.generate_series_availability_request(series_id, country_id, option_id)
+        return self._post_request(self.endpoints.SERIES_AVAILABILITY, request_body)
+
+    async def get_series_availability_async(
+        self,
+        series_id: str,
+        country_id: str,
+        option_id: list[str] | None = None,
+    ) -> dict:
+        """An asynchronous version of `get_series_availability`."""
+        request_body = series_service.generate_series_availability_request(series_id, country_id, option_id)
+        return await self._post_request_async(self.endpoints.SERIES_AVAILABILITY, request_body)
+
     def get_series_by_fuel(
         self,
         series_id: str,
